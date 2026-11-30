@@ -52,6 +52,26 @@ export async function readSpreadsheet(file: File): Promise<Row[]> {
   throw new Error("Format non pris en charge : utilisez .xlsx ou .csv (les anciens .xls doivent être réenregistrés en .xlsx)");
 }
 
+/** Lit la première feuille d'un .xlsx sans en-têtes : une liste de cases brutes par ligne. */
+export async function readSheetRaw(file: File): Promise<unknown[][]> {
+  if (!file.name.toLowerCase().endsWith(".xlsx")) return [];
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await file.arrayBuffer());
+  const ws = wb.worksheets[0];
+  if (!ws) return [];
+  const rows: unknown[][] = [];
+  ws.eachRow((row) => {
+    const cells: unknown[] = [];
+    row.eachCell({ includeEmpty: true }, (cell, col) => {
+      const v = cell.value;
+      cells[col - 1] = v instanceof Date ? v : typeof v === "object" && v !== null ? cell.text : v;
+    });
+    if (cells.some((c) => c !== null && c !== undefined && c !== "")) rows.push(Array.from(cells, (c) => c ?? null));
+  });
+  return rows;
+}
+
 /**
  * Certains exports (Caisse d'Épargne : code banque, n° de compte, solde…) ont quelques lignes avant
  * le tableau. On repart de la première ligne qui ressemble à des en-têtes : une colonne « Date… »

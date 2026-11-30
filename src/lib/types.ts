@@ -22,6 +22,7 @@ export interface Employee {
   dateNaissance: string; // AAAA-MM-JJ
   lieuNaissance: string; // commune
   departementNaissance: string; // "75", "2A", "99" si né à l'étranger
+  paysNaissance?: string; // si né à l'étranger (déduit du NIR)
   nationalite: string;
   adresse?: string;
   dateEmbauche: string; // AAAA-MM-JJ
@@ -32,6 +33,8 @@ export interface Employee {
   dpaeStatut: StatutDpae;
   dpaeDateDeclaration?: string;
   dpaeNumeroAccuse?: string;
+  /** Envoi par le robot net-entreprises : dernière tentative et son résultat. */
+  dpaeRobot?: { at: number; ok: boolean; message: string };
   createdAt: number;
 }
 
