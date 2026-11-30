@@ -3,6 +3,7 @@
 import { doc, onSnapshot } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { DpaeReglagesCard } from "@/components/DpaeReglages";
 import { LadditionIdentifiants } from "@/components/Laddition";
 import { UberEatsIdentifiants } from "@/components/UberEats";
 import { useRestaurant } from "@/components/RestaurantProvider";
@@ -178,6 +179,7 @@ export default function ReglagesPage() {
 
       <LadditionIdentifiants />
       <UberEatsIdentifiants />
+      <DpaeReglagesCard />
 
       {/* Lecture des PDF */}
       <Card className="space-y-4">

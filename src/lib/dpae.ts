@@ -31,7 +31,6 @@ export function checkDpae(e: Partial<Employee>, today = new Date().toISOString()
     ["prenom", "Prénom"],
     ["sexe", "Sexe"],
     ["dateNaissance", "Date de naissance"],
-    ["lieuNaissance", "Commune de naissance"],
     ["departementNaissance", "Département de naissance"],
     ["nationalite", "Nationalité"],
     ["dateEmbauche", "Date d'embauche"],
@@ -39,15 +38,17 @@ export function checkDpae(e: Partial<Employee>, today = new Date().toISOString()
     ["typeContrat", "Type de contrat"],
   ];
   for (const [k, label] of required) if (!e[k]) errors.push(`${label} manquant`);
+  if (!e.lieuNaissance && !e.paysNaissance) errors.push("Lieu de naissance manquant");
 
   if (!e.nir) warnings.push("NIR absent : la DPAE reste possible, mais il faudra le fournir dès que connu");
   else if (!isValidNir(e.nir)) errors.push("NIR invalide (clé de contrôle incorrecte)");
 
-  if (e.typeContrat === "CDD" && !e.dateFinContrat) errors.push("Date de fin obligatoire pour un CDD");
+  if ((e.typeContrat === "CDD" || e.typeContrat === "Extra") && !e.dateFinContrat) errors.push("Date de fin obligatoire pour un CDD");
 
   if (e.dateEmbauche && e.dpaeStatut !== "declaree") {
     const delta = Math.round((Date.parse(e.dateEmbauche) - Date.parse(today)) / 86400000);
     if (delta < 0) errors.push("Embauche déjà commencée : DPAE en retard, à faire immédiatement");
+    else if (delta <= 1) warnings.push(delta === 0 ? "Prise de poste aujourd'hui : DPAE à faire avant l'heure d'embauche" : "Prise de poste demain : DPAE à faire aujourd'hui");
     else if (delta > 8) warnings.push("Embauche dans plus de 8 jours : la DPAE ne peut pas encore être faite");
   }
   return { ok: errors.length === 0, errors, warnings };
@@ -63,11 +64,20 @@ export function dpaeSheet(e: Employee): string {
     `Sexe : ${e.sexe === "F" ? "Féminin" : "Masculin"}`,
     `NIR : ${e.nir || "(non connu)"}`,
     `Date de naissance : ${e.dateNaissance}`,
-    `Lieu de naissance : ${e.lieuNaissance} (${e.departementNaissance})`,
+    `Lieu de naissance : ${e.paysNaissance ? `${e.lieuNaissance ? `${e.lieuNaissance}, ` : ""}${e.paysNaissance}` : `${e.lieuNaissance} (${e.departementNaissance})`}`,
     `Nationalité : ${e.nationalite}`,
     `Date et heure d'embauche : ${e.dateEmbauche} à ${e.heureEmbauche}`,
     `Contrat : ${e.typeContrat}${e.dateFinContrat ? ` jusqu'au ${e.dateFinContrat}` : ""}`,
     `Emploi : ${e.poste}`,
   ];
   return lines.join("\n");
+}
+
+/** Urgence d'une DPAE non déclarée : retard (déjà commencé), urgent (aujourd'hui ou demain), sinon rien. */
+export function dpaeUrgence(e: Partial<Employee>, today = new Date().toISOString().slice(0, 10)): "retard" | "urgent" | null {
+  if (e.dpaeStatut === "declaree" || !e.dateEmbauche) return null;
+  const delta = Math.round((Date.parse(e.dateEmbauche) - Date.parse(today)) / 86400000);
+  if (delta < 0) return "retard";
+  if (delta <= 1) return "urgent";
+  return null;
 }

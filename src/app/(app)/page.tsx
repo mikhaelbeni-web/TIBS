@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { ListeIncoherences, useIncoherences } from "@/components/Incoherences";
 import { Card, PageHeader } from "@/components/ui";
-import { checkDpae } from "@/lib/dpae";
+import { dpaeUrgence } from "@/lib/dpae";
 import { formatEuros } from "@/lib/money";
 import { prochaineEcheanceTva } from "@/lib/tva";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -50,7 +50,11 @@ export default function Dashboard() {
 
   const dpae = useMemo(() => {
     const todo = employees.items.filter((e) => e.dpaeStatut !== "declaree");
-    return { todo: todo.length, late: todo.filter((e) => checkDpae(e).errors.some((m) => m.includes("retard"))).length };
+    return {
+      todo: todo.length,
+      late: todo.filter((e) => dpaeUrgence(e) === "retard").length,
+      urgent: todo.filter((e) => dpaeUrgence(e) === "urgent").length,
+    };
   }, [employees.items]);
   const due = useMemo(() => {
     const open = invoices.items.filter((i) => i.statut === "a_payer");
@@ -76,8 +80,8 @@ export default function Dashboard() {
       href: "/salaries",
       title: "DPAE à faire",
       value: String(dpae.todo),
-      sub: dpae.late ? `${dpae.late} en retard` : "Aucune en retard",
-      alert: dpae.late > 0,
+      sub: [dpae.late && `${dpae.late} en retard`, dpae.urgent && `${dpae.urgent} à faire avant demain`].filter(Boolean).join(" · ") || "Aucune en retard",
+      alert: dpae.late + dpae.urgent > 0,
     },
     {
       href: "/factures?vue=releves",

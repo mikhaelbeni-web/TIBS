@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reconcile } from "../reconcile";
-import { checkDpae, isValidNir } from "../dpae";
+import { checkDpae, dpaeUrgence, isValidNir } from "../dpae";
 import { toCents, toIsoDate } from "../money";
 import { debutTableau, rowToBank, rowToEmployee, normalizeHeader } from "../importer";
 
@@ -52,6 +52,13 @@ describe("DPAE", () => {
   it("signale le retard", () => {
     const r = checkDpae({ dateEmbauche: "2026-10-01", dpaeStatut: "a_declarer" }, "2026-10-31");
     expect(r.errors.some((e) => e.includes("retard"))).toBe(true);
+  });
+  it("classe l'urgence", () => {
+    expect(dpaeUrgence({ dateEmbauche: "2026-10-30", dpaeStatut: "a_declarer" }, "2026-10-31")).toBe("retard");
+    expect(dpaeUrgence({ dateEmbauche: "2026-11-01", dpaeStatut: "a_declarer" }, "2026-10-31")).toBe("urgent");
+    expect(dpaeUrgence({ dateEmbauche: "2026-11-05", dpaeStatut: "a_declarer" }, "2026-10-31")).toBe(null);
+    expect(dpaeUrgence({ dateEmbauche: "2026-10-30", dpaeStatut: "declaree" }, "2026-10-31")).toBe(null);
+    expect(checkDpae({ dateEmbauche: "2026-10-31", dpaeStatut: "a_declarer" }, "2026-10-31").warnings.some((w) => w.includes("aujourd'hui"))).toBe(true);
   });
 });
 

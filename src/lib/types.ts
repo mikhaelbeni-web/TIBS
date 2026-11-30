@@ -22,6 +22,7 @@ export interface Employee {
   dateNaissance: string; // AAAA-MM-JJ
   lieuNaissance: string; // commune
   departementNaissance: string; // "75", "2A", "99" si né à l'étranger
+  paysNaissance?: string; // si né à l'étranger (déduit du NIR)
   nationalite: string;
   adresse?: string;
   dateEmbauche: string; // AAAA-MM-JJ
@@ -32,6 +33,13 @@ export interface Employee {
   dpaeStatut: StatutDpae;
   dpaeDateDeclaration?: string;
   dpaeNumeroAccuse?: string;
+  /**
+   * Robot DPAE (due.urssaf.fr) : dernier passage. essai = formulaire rempli et contrôlé sans envoi.
+   * envoye = le bouton « Envoyer » a été cliqué : plus jamais de nouvel envoi automatique pour cette fiche.
+   */
+  dpaeRobot?: { at: number; ok: boolean; message: string; essai?: boolean; envoye?: boolean };
+  /** Texte de la page de confirmation de l'Urssaf après l'envoi par le robot. */
+  dpaeAccuseTexte?: string;
   createdAt: number;
 }
 
