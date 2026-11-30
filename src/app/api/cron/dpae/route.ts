@@ -7,11 +7,11 @@ import { adminDb } from "@/lib/server/admin";
 import { declarerLot, type ResultatDpae } from "@/lib/server/dpaeBot";
 
 export const maxDuration = 300;
-/**
- * due.urssaf.fr coupe la connexion depuis la région américaine par défaut (iad1) : ERR_CONNECTION_RESET
- * à l'essai du 30/11/2026. Le robot tourne donc à Paris.
+/*
+ * Constat du 30/11/2026 : les sites de l'Urssaf coupent la connexion venant de serveurs
+ * (Vercel iad1 et cdg1, GitHub Actions : ECONNRESET avant toute page). Ce robot ne peut donc pas
+ * envoyer depuis Vercel ; il reste pour les essais, et l'envoi automatique est coupé dans Réglages.
  */
-export const preferredRegion = "cdg1";
 
 /**
  * GET /api/cron/dpae (Authorization: Bearer CRON_SECRET), appelé toutes les heures par GitHub Actions.
