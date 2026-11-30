@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { candidatsDpae, communeUrssaf, nirAvecEspaces, paysUrssaf, prenomsUrssaf, referenceAccuse, valeursDpae } from "../dpaeUrssaf";
+import { candidatsDpae, communeUrssaf, nirAvecEspaces, paysUrssaf, prenomsUrssaf, referenceAccuse, valeursDpae, valeursEssaiFictif } from "../dpaeUrssaf";
 import type { Employee } from "../types";
 
 // Fiche fictive.
@@ -66,6 +66,19 @@ describe("DPAE due.urssaf.fr", () => {
     ];
     expect(candidatsDpae(l, "2026-12-28").map((e) => e.nom)).toEqual(["A"]);
     expect(candidatsDpae(l, "2026-12-20").map((e) => e.nom)).toEqual([]);
+  });
+
+  it("fiche fictive de l'essai à blanc : au format du formulaire, sans n° de sécu", () => {
+    const v = valeursEssaiFictif("83427809500015", "2026-11-30", { sst: "MT175" });
+    expect(v.dateEmbauche).toBe("03/12/2026");
+    expect(v.dateFin).toBe("05/12/2026");
+    expect(v.nir).toBe("");
+    expect(v.sst).toBe("MT175");
+    expect(v.periodeEssaiJours).toBe(0);
+    expect(regexNom.test(v.nomNaissance)).toBe(true);
+    expect(regexPrenom.test(v.prenoms)).toBe(true);
+    expect(regexDate.test(v.dateNaissance) && regexDate.test(v.dateEmbauche) && regexDate.test(v.dateFin)).toBe(true);
+    expect(valeursEssaiFictif("1", "2026-12-30").dateFin).toBe("04/01/2027");
   });
 
   it("lit la référence de l'accusé", () => {

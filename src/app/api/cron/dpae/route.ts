@@ -1,10 +1,10 @@
 import { checkDpae } from "@/lib/dpae";
-import { aujourdhuiParis, candidatsDpae, SIRET_DPAE, SST_PAR_DEFAUT, valeursDpae, type DpaeReglages } from "@/lib/dpaeUrssaf";
+import { aujourdhuiParis, candidatsDpae, SIRET_DPAE, SST_PAR_DEFAUT, valeursDpae, valeursEssaiFictif, type DpaeReglages } from "@/lib/dpaeUrssaf";
 import { safeEqual } from "@/lib/ingest";
 import { RESTAURANTS } from "@/lib/restaurants";
 import type { Employee } from "@/lib/types";
 import { adminDb } from "@/lib/server/admin";
-import { declarerLot } from "@/lib/server/dpaeBot";
+import { declarerLot, type ResultatDpae } from "@/lib/server/dpaeBot";
 
 export const maxDuration = 300;
 
@@ -14,7 +14,8 @@ export const maxDuration = 300;
  * les DPAE des extras qui commencent d'ici 7 jours (au plus tôt 8 jours avant l'embauche).
  *
  * ?essai=1[&r=19e][&limite=3] : remplit et contrôle les formulaires sans jamais les envoyer
- * (si aucun extra n'est dans la fenêtre des 7 jours, prend les prochains extras complets).
+ * (si aucun extra n'est dans la fenêtre des 7 jours, prend les prochains extras complets ;
+ * s'il n'y en a aucun, essai à blanc avec une fiche fictive, pour vérifier que le site répond au robot).
  *
  * La réponse va dans le journal public de GitHub Actions : uniquement des compteurs et des messages
  * sans nom ni donnée personnelle.
@@ -48,13 +49,23 @@ export async function GET(request: Request) {
         .sort((a, b) => a.dateEmbauche.localeCompare(b.dateEmbauche));
     }
     lot = lot.slice(0, limite);
-    if (!lot.length) {
-      out[r.id] = { mode: essai ? "essai" : "envoi", candidats: 0 };
+    const restant = 270_000 - (Date.now() - debut);
+    if (!lot.length && !essai) {
+      out[r.id] = { mode: "envoi", candidats: 0 };
       continue;
     }
-    const restant = 270_000 - (Date.now() - debut);
     if (restant < 30_000) {
       out[r.id] = { mode: essai ? "essai" : "envoi", candidats: lot.length, reporte: true };
+      continue;
+    }
+    if (!lot.length) {
+      // Essai à blanc : fiche fictive, toujours en mode essai (jamais envoyée), rien n'est écrit dans la base.
+      const fictif: { r?: ResultatDpae } = {};
+      const valeurs = valeursEssaiFictif(SIRET_DPAE[r.id], today, { ...reglages, sst: reglages.sst || SST_PAR_DEFAUT[r.id] });
+      await declarerLot([{ cle: "fictif", valeurs }], true, restant - 25_000, async (_cle, x) => {
+        fictif.r = x;
+      });
+      out[r.id] = { mode: "essai", candidats: 0, ficheFictive: fictif.r ? (fictif.r.ok ? "acceptée par l'Urssaf" : fictif.r.message) : "non traitée" };
       continue;
     }
     const messages: string[] = [];

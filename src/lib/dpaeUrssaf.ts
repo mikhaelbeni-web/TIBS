@@ -133,6 +133,33 @@ export function valeursDpae(e: Employee, siret: string, reglages: DpaeReglages =
   };
 }
 
+/**
+ * Fiche fictive d'un essai à blanc (jamais envoyée, rien n'est écrit dans la base) : vérifie que le robot
+ * ouvre, remplit et fait accepter le formulaire quand aucun extra n'est à déclarer.
+ * Embauche dans 3 jours, CDD de 2 jours, pas de n° de sécu (champ facultatif).
+ */
+export function valeursEssaiFictif(siret: string, today: string, reglages: DpaeReglages = {}): ValeursDpae {
+  const jour = (n: number) => dateFr(new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10));
+  return {
+    siret,
+    sexe: "0",
+    nomNaissance: "ESSAI",
+    nomMarital: "",
+    prenoms: "Robot",
+    dateNaissance: "01/01/2000",
+    nir: "",
+    departement: "75",
+    commune: "PARIS 19",
+    pays: "",
+    contrat: "CDD",
+    dateFin: jour(5),
+    dateEmbauche: jour(3),
+    heure: "08:00",
+    periodeEssaiJours: Math.max(0, Math.floor(reglages.periodeEssaiJours ?? 0)),
+    ...(reglages.sst ? { sst: reglages.sst } : {}),
+  };
+}
+
 /** Jour J à Paris (AAAA-MM-JJ). */
 export function aujourdhuiParis(d = new Date()): string {
   return d.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
