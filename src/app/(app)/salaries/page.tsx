@@ -3,12 +3,12 @@
 import { addDoc, collection, deleteDoc, doc, updateDoc, writeBatch } from "firebase/firestore";
 import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Select, Sheet } from "@/components/ui";
-import { checkDpae, dpaeSheet } from "@/lib/dpae";
+import { checkDpae, dpaeSheet, phraseManque } from "@/lib/dpae";
+import { aujourdhuiParis } from "@/lib/dpaeUrssaf";
 import { useRestaurant } from "@/components/RestaurantProvider";
 import { db } from "@/lib/firebase";
 import { readSheetRaw, readSpreadsheet, rowToEmployee, type EmployeeDraft } from "@/lib/importer";
-import { useDpaeReglages } from "@/components/DpaeReglages";
-import { chargerCommunes, isExtrasSheet, moisExtrasParDefaut, rowToExtra, type ExtraDraft } from "@/lib/extras";
+import { chargerCommunes, debutExtrasParRegle, isExtrasSheet, rowToExtra, type ExtraDraft } from "@/lib/extras";
 import type { Employee, TypeContrat, WithId } from "@/lib/types";
 import { useCollection } from "@/lib/useCollection";
 
@@ -38,16 +38,22 @@ export default function SalariesPage() {
   const { rid } = useRestaurant();
   const { items, loading, error } = useCollection<Employee>("employees", "dateEmbauche", true);
   const [editing, setEditing] = useState<WithId<Employee> | "new" | null>(null);
+  /** « Compléter » : le formulaire ne montre que les champs qui manquent. */
+  const [aCompleter, setACompleter] = useState<(keyof Employee)[] | null>(null);
   const [importRows, setImportRows] = useState<EmployeeDraft[] | null>(null);
   const [declaring, setDeclaring] = useState<WithId<Employee> | null>(null);
-  const dpaeReglages = useDpaeReglages();
-  const [extras, setExtras] = useState<{ raw: unknown[][]; mois: string; heure: string; rows: ExtraDraft[] } | null>(null);
+  /** Import du fichier des extras. debut vide : fichier entré loin d'un 1er, la date de prise de fonction est demandée. */
+  const [extras, setExtras] = useState<{ raw: unknown[][]; entreLe: string; regle: string | null; debut: string; heure: string; rows: ExtraDraft[] } | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"todo" | "all">("todo");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const shown = useMemo(() => (filter === "todo" ? items.filter((e) => e.dpaeStatut !== "declaree") : items), [items, filter]);
-  const close = useCallback(() => setEditing(null), []);
+  const incompletes = useMemo(() => items.filter((e) => e.dpaeStatut !== "declaree" && !checkDpae(e).ok), [items]);
+  const close = useCallback(() => {
+    setEditing(null);
+    setACompleter(null);
+  }, []);
 
   async function onFile(f: File | undefined) {
     if (!f) return;
@@ -55,8 +61,10 @@ export default function SalariesPage() {
     try {
       const raw = await readSheetRaw(f);
       if (isExtrasSheet(raw)) {
-        const mois = moisExtrasParDefaut();
-        setExtras({ raw, mois, heure: "08:00", rows: await convertirExtras(raw, mois, "08:00") });
+        // Règle du gérant : fichier entré de 2 jours avant à 2 jours après un 1er → prise de fonction ce 1er.
+        const entreLe = aujourdhuiParis();
+        const debut = debutExtrasParRegle(entreLe);
+        setExtras({ raw, entreLe, regle: debut, debut: debut ?? "", heure: "08:00", rows: await convertirExtras(raw, debut ?? entreLe, "08:00") });
         return;
       }
       const rows = (await readSpreadsheet(f)).map(rowToEmployee).filter((r) => r.nom || r.prenom);
@@ -83,17 +91,18 @@ export default function SalariesPage() {
     }
   }
 
-  async function convertirExtras(raw: unknown[][], mois: string, heure: string): Promise<ExtraDraft[]> {
+  async function convertirExtras(raw: unknown[][], debut: string, heure: string): Promise<ExtraDraft[]> {
     const communes = await chargerCommunes();
     return raw
-      .map((r) => rowToExtra(r, mois, heure))
+      .map((r) => rowToExtra(r, debut, heure))
       .filter((r): r is ExtraDraft => r !== null)
       .map((r) => (r.codeCommune ? { ...r, lieuNaissance: communes[r.codeCommune] ?? r.lieuNaissance } : r));
   }
 
-  async function changerMoisExtras(mois: string, heure: string) {
-    if (!extras || !/^\d{4}-\d{2}$/.test(mois)) return;
-    setExtras({ ...extras, mois, heure, rows: await convertirExtras(extras.raw, mois, heure) });
+  async function changerDebutExtras(debut: string, heure: string) {
+    if (!extras) return;
+    const valide = /^\d{4}-\d{2}-\d{2}$/.test(debut);
+    setExtras({ ...extras, debut: valide ? debut : "", heure, rows: await convertirExtras(extras.raw, valide ? debut : extras.entreLe, heure) });
   }
 
   function inverserNom(i: number) {
@@ -107,7 +116,7 @@ export default function SalariesPage() {
     items.some((e) => e.dateEmbauche === r.dateEmbauche && ((r.nir && e.nir === r.nir) || (e.nom === r.nom && e.prenom === r.prenom)));
 
   async function confirmExtras() {
-    if (!extras) return;
+    if (!extras || !extras.debut) return;
     const batch = writeBatch(db());
     for (const r of extras.rows) {
       if (dejaLa(r)) continue;
@@ -147,15 +156,26 @@ export default function SalariesPage() {
 
       <p className="mb-4 text-sm text-muted">
         La DPAE se fait à chaque embauche, au plus tard juste avant la prise de poste, sur{" "}
-        <a className="underline" href="https://www.net-entreprises.fr" target="_blank" rel="noreferrer">net-entreprises.fr</a>.{" "}
+        <a className="underline" href="https://www.due.urssaf.fr/declarant/index.jsf" target="_blank" rel="noreferrer">due.urssaf.fr</a>.{" "}
         <a className="underline" href="/modele-salaries.csv" download>Télécharger le modèle Excel/CSV</a>.
       </p>
 
       <p className="mb-4 rounded-control bg-surface-2 p-3 text-sm">
-        DPAE des extras par le robot :{" "}
-        {dpaeReglages.envoiAuto ? <b>envoi automatique activé</b> : <b>coupé (essais seulement)</b>}.{" "}
+        DPAE des extras : Claude les remplit sur due.urssaf.fr depuis ton ordinateur, te les montre, et ne les envoie qu&rsquo;après ton OK.{" "}
         <a className="underline" href="/reglages">Réglages</a>
       </p>
+
+      {incompletes.length > 0 && (
+        <div role="alert" className="mb-4 rounded-control border border-danger bg-danger-soft p-3 text-sm">
+          <b>{incompletes.length === 1 ? "1 fiche ne peut pas être déclarée" : `${incompletes.length} fiches ne peuvent pas être déclarées`}</b> : il manque des infos dans le
+          fichier. Touche « Compléter » sur {incompletes.length === 1 ? "la fiche" : "chaque fiche"} :{" "}
+          {incompletes
+            .slice(0, 3)
+            .map((e) => `${e.prenom} ${e.nom}`.trim())
+            .join(", ")}
+          {incompletes.length > 3 ? "…" : "."}
+        </div>
+      )}
 
       <div className="mb-4 flex gap-2">
         <Button variant={filter === "todo" ? "primary" : "secondary"} onClick={() => setFilter("todo")}>À déclarer</Button>
@@ -186,12 +206,12 @@ export default function SalariesPage() {
                     ) : check.ok ? (
                       <Badge tone="orange">À déclarer</Badge>
                     ) : (
-                      <Badge tone="red">Incomplet</Badge>
+                      <Badge tone="red">À compléter</Badge>
                     )}
                   </div>
                   {e.dpaeRobot && (
                     <p className={`text-sm ${e.dpaeRobot.ok ? "text-muted" : "text-danger"}`}>
-                      Robot{e.dpaeRobot.essai ? " (essai)" : ""}, le {new Date(e.dpaeRobot.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} : {e.dpaeRobot.message}
+                      {e.dpaeRobot.envoye ? "Envoi" : "Pré-remplie"}, le {new Date(e.dpaeRobot.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} : {e.dpaeRobot.message}
                     </p>
                   )}
                   {e.dpaeStatut === "declaree" ? (
@@ -201,13 +221,33 @@ export default function SalariesPage() {
                   ) : (
                     (check.errors.length > 0 || check.warnings.length > 0) && (
                       <ul className="space-y-1 text-sm">
-                        {check.errors.map((m) => <li key={m} className="text-danger">• {m}</li>)}
+                        {check.champs.length > 0 && <li className="font-medium text-danger">Il manque : {phraseManque(check.champs)}.</li>}
+                        {check.errors.filter((m) => !/manquant/i.test(m)).map((m) => <li key={m} className="text-danger">• {m}</li>)}
                         {check.warnings.map((m) => <li key={m} className="text-warning">• {m}</li>)}
                       </ul>
                     )
                   )}
                   <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                    <Button variant="secondary" onClick={() => setEditing(e)}>Modifier</Button>
+                    {e.dpaeStatut !== "declaree" && !check.ok && (
+                      <Button
+                        className="col-span-2"
+                        onClick={() => {
+                          setACompleter(check.champs);
+                          setEditing(e);
+                        }}
+                      >
+                        Compléter
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setACompleter(null);
+                        setEditing(e);
+                      }}
+                    >
+                      Modifier
+                    </Button>
                     {e.dpaeStatut !== "declaree" && (
                       <>
                         <Button variant="secondary" onClick={() => copySheet(e)} disabled={!check.ok}>Copier fiche DPAE</Button>
@@ -222,24 +262,36 @@ export default function SalariesPage() {
         </ul>
       )}
 
-      <Sheet open={editing !== null} onClose={close} title={editing === "new" ? "Nouveau salarié" : "Modifier le salarié"}>
-        {editing !== null && <EmployeeForm initial={editing === "new" ? null : editing} onDone={close} />}
+      <Sheet open={editing !== null} onClose={close} title={editing === "new" ? "Nouveau salarié" : aCompleter ? "Compléter la fiche" : "Modifier le salarié"}>
+        {editing !== null && <EmployeeForm initial={editing === "new" ? null : editing} champs={aCompleter ?? undefined} onDone={close} />}
       </Sheet>
 
       <Sheet open={extras !== null} onClose={() => setExtras(null)} title={`Extras : ${extras?.rows.length ?? 0} personne(s)`}>
         {extras && (
           <>
             <div className="mb-3 grid grid-cols-2 gap-3">
-              <Field label="Mois déclaré">
-                <Input type="month" value={extras.mois} onChange={(e) => changerMoisExtras(e.target.value, extras.heure)} />
+              <Field label="Prise de fonction">
+                <Input type="date" required value={extras.debut} onChange={(e) => changerDebutExtras(e.target.value, extras.heure)} />
               </Field>
-              <Field label="Heure d'embauche le 1er">
-                <Input type="time" value={extras.heure} onChange={(e) => changerMoisExtras(extras.mois, e.target.value)} />
+              <Field label="Heure">
+                <Input type="time" value={extras.heure} onChange={(e) => changerDebutExtras(extras.debut, e.target.value)} />
               </Field>
             </div>
-            <p className="mb-3 text-sm text-muted">
-              Chaque extra est déclaré en CDD du {fr(extras.rows[0]?.dateEmbauche)} au {fr(extras.rows[0]?.dateFinContrat)}. Touchez ⇄ si le nom et le prénom sont inversés.
-            </p>
+            {extras.regle ? (
+              <p className="mb-3 text-sm text-muted">
+                Fichier entré le {fr(extras.entreLe)}, à 2 jours ou moins du {fr(extras.regle)} : prise de fonction le {fr(extras.regle)}.
+              </p>
+            ) : (
+              <p role="alert" className="mb-3 rounded-control bg-warning-soft p-2 text-sm text-warning">
+                Fichier entré le {fr(extras.entreLe)}, loin d&rsquo;un 1er du mois : choisis la date de prise de fonction.
+              </p>
+            )}
+            {extras.debut && (
+              <p className="mb-3 text-sm text-muted">
+                Chaque extra est déclaré en CDD du {fr(extras.debut)} au {fr(extras.rows[0]?.dateFinContrat)}. Touchez ⇄ si le nom et le prénom sont inversés.
+                {extras.debut < extras.entreLe && <span className="text-warning"> Prise de fonction déjà passée : ces DPAE partiront en retard.</span>}
+              </p>
+            )}
             <ul className="mb-4 space-y-2">
               {extras.rows.map((r, i) => {
                 const c = checkDpae({ ...r, dpaeStatut: "a_declarer" });
@@ -252,7 +304,7 @@ export default function SalariesPage() {
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         <button type="button" aria-label="Inverser nom et prénom" className="min-h-9 min-w-9 rounded-control border border-border" onClick={() => inverserNom(i)}>⇄</button>
-                        {doublon ? <Badge>Déjà importé</Badge> : c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">Incomplet</Badge>}
+                        {doublon ? <Badge>Déjà importé</Badge> : c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">À compléter</Badge>}
                       </span>
                     </div>
                     <div className="text-muted">
@@ -268,9 +320,9 @@ export default function SalariesPage() {
                 );
               })}
             </ul>
-            <p className="mb-3 text-sm text-muted">Les fiches incomplètes sont importées quand même : complétez-les ensuite avec « Modifier ».</p>
-            <Button className="w-full" onClick={confirmExtras}>
-              Importer {extras.rows.filter((r) => !dejaLa(r)).length} extra(s)
+            <p className="mb-3 text-sm text-muted">Les fiches incomplètes sont importées quand même : l&rsquo;app te demandera ce qui manque (bouton « Compléter »).</p>
+            <Button className="w-full" onClick={confirmExtras} disabled={!extras.debut}>
+              {extras.debut ? `Importer ${extras.rows.filter((r) => !dejaLa(r)).length} extra(s)` : "Choisis la date de prise de fonction"}
             </Button>
           </>
         )}
@@ -330,7 +382,8 @@ function DeclareForm({ employee, onDone }: { employee: WithId<Employee>; onDone:
   );
 }
 
-function EmployeeForm({ initial, onDone }: { initial: WithId<Employee> | null; onDone: () => void }) {
+/** champs : mode « Compléter », seuls les champs qui manquent sont montrés (le reste de la fiche ne change pas). */
+function EmployeeForm({ initial, champs, onDone }: { initial: WithId<Employee> | null; champs?: (keyof Employee)[]; onDone: () => void }) {
   const { rid } = useRestaurant();
   const [f, setF] = useState<EmployeeDraft>(() => {
     if (!initial) return EMPTY;
@@ -344,6 +397,9 @@ function EmployeeForm({ initial, onDone }: { initial: WithId<Employee> | null; o
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof EmployeeDraft>(k: K, v: EmployeeDraft[K]) => setF((p) => ({ ...p, [k]: v }));
   const check = checkDpae({ ...f, dpaeStatut: initial?.dpaeStatut ?? "a_declarer" });
+  const [tout, setTout] = useState(!champs?.length);
+  const voir = (...k: (keyof Employee)[]) => tout || k.some((x) => champs?.includes(x));
+  const lieu = voir("departementNaissance", "lieuNaissance", "paysNaissance");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -368,37 +424,57 @@ function EmployeeForm({ initial, onDone }: { initial: WithId<Employee> | null; o
 
   return (
     <form onSubmit={submit} className="space-y-3">
+      {!tout && (
+        <div className="space-y-1 rounded-control bg-danger-soft p-3 text-sm">
+          <p>
+            Il manque <b>{phraseManque(champs ?? [])}</b> pour déclarer {initial?.prenom} {initial?.nom}.
+          </p>
+          <button type="button" className="min-h-9 underline" onClick={() => setTout(true)}>
+            Voir toute la fiche
+          </button>
+        </div>
+      )}
       <div className="grid items-end gap-3 sm:grid-cols-2">
-        <Field label="Nom"><Input required value={f.nom} onChange={(e) => set("nom", e.target.value)} /></Field>
-        <Field label="Prénom"><Input required value={f.prenom} onChange={(e) => set("prenom", e.target.value)} /></Field>
-        <Field label="Nom de naissance" hint="Si différent"><Input value={f.nomNaissance ?? ""} onChange={(e) => set("nomNaissance", e.target.value)} /></Field>
-        <Field label="Sexe">
-          <Select value={f.sexe} onChange={(e) => set("sexe", e.target.value as "M" | "F")}>
-            <option value="M">Masculin</option>
-            <option value="F">Féminin</option>
-          </Select>
-        </Field>
-        <Field label="N° de sécurité sociale" hint="15 chiffres, clé comprise">
-          <Input inputMode="numeric" value={f.nir} onChange={(e) => set("nir", e.target.value)} />
-        </Field>
-        <Field label="Date de naissance"><Input type="date" value={f.dateNaissance} onChange={(e) => set("dateNaissance", e.target.value)} /></Field>
-        <Field label="Commune de naissance"><Input value={f.lieuNaissance} onChange={(e) => set("lieuNaissance", e.target.value)} /></Field>
-        <Field label="Département de naissance" hint="99 si né à l'étranger">
-          <Input value={f.departementNaissance} onChange={(e) => set("departementNaissance", e.target.value)} />
-        </Field>
-        {f.departementNaissance === "99" && (
+        {voir("nom") && <Field label="Nom"><Input required value={f.nom} onChange={(e) => set("nom", e.target.value)} /></Field>}
+        {voir("prenom") && <Field label="Prénom"><Input required value={f.prenom} onChange={(e) => set("prenom", e.target.value)} /></Field>}
+        {tout && <Field label="Nom de naissance" hint="Si différent"><Input value={f.nomNaissance ?? ""} onChange={(e) => set("nomNaissance", e.target.value)} /></Field>}
+        {voir("sexe") && (
+          <Field label="Sexe">
+            <Select value={f.sexe} onChange={(e) => set("sexe", e.target.value as "M" | "F")}>
+              <option value="M">Masculin</option>
+              <option value="F">Féminin</option>
+            </Select>
+          </Field>
+        )}
+        {voir("nir") && (
+          <Field label="N° de sécurité sociale" hint="15 chiffres, clé comprise">
+            <Input inputMode="numeric" value={f.nir} onChange={(e) => set("nir", e.target.value)} />
+          </Field>
+        )}
+        {voir("dateNaissance") && <Field label="Date de naissance"><Input type="date" value={f.dateNaissance} onChange={(e) => set("dateNaissance", e.target.value)} /></Field>}
+        {lieu && (tout || f.departementNaissance !== "99") && (
+          <Field label="Commune de naissance"><Input value={f.lieuNaissance} onChange={(e) => set("lieuNaissance", e.target.value)} /></Field>
+        )}
+        {lieu && (
+          <Field label="Département de naissance" hint="99 si né à l'étranger">
+            <Input value={f.departementNaissance} onChange={(e) => set("departementNaissance", e.target.value)} />
+          </Field>
+        )}
+        {lieu && f.departementNaissance === "99" && (
           <Field label="Pays de naissance"><Input value={f.paysNaissance ?? ""} onChange={(e) => set("paysNaissance", e.target.value)} /></Field>
         )}
-        <Field label="Nationalité"><Input value={f.nationalite} onChange={(e) => set("nationalite", e.target.value)} /></Field>
-        <Field label="Poste"><Input value={f.poste} onChange={(e) => set("poste", e.target.value)} /></Field>
-        <Field label="Date d'embauche"><Input type="date" required value={f.dateEmbauche} onChange={(e) => set("dateEmbauche", e.target.value)} /></Field>
-        <Field label="Heure d'embauche"><Input type="time" value={f.heureEmbauche} onChange={(e) => set("heureEmbauche", e.target.value)} /></Field>
-        <Field label="Contrat">
-          <Select value={f.typeContrat} onChange={(e) => set("typeContrat", e.target.value as TypeContrat)}>
-            {["CDI", "CDD", "Apprentissage", "Extra", "Interim"].map((c) => <option key={c}>{c}</option>)}
-          </Select>
-        </Field>
-        {f.typeContrat !== "CDI" && (
+        {voir("nationalite") && <Field label="Nationalité"><Input value={f.nationalite} onChange={(e) => set("nationalite", e.target.value)} /></Field>}
+        {tout && <Field label="Poste"><Input value={f.poste} onChange={(e) => set("poste", e.target.value)} /></Field>}
+        {voir("dateEmbauche") && <Field label="Date d'embauche"><Input type="date" required value={f.dateEmbauche} onChange={(e) => set("dateEmbauche", e.target.value)} /></Field>}
+        {voir("heureEmbauche") && <Field label="Heure d'embauche"><Input type="time" value={f.heureEmbauche} onChange={(e) => set("heureEmbauche", e.target.value)} /></Field>}
+        {voir("typeContrat") && (
+          <Field label="Contrat">
+            <Select value={f.typeContrat} onChange={(e) => set("typeContrat", e.target.value as TypeContrat)}>
+              {["CDI", "CDD", "Apprentissage", "Extra", "Interim"].map((c) => <option key={c}>{c}</option>)}
+            </Select>
+          </Field>
+        )}
+        {voir("dateFinContrat") && f.typeContrat !== "CDI" && (
           <Field label="Date de fin de contrat">
             <Input type="date" value={f.dateFinContrat ?? ""} onChange={(e) => set("dateFinContrat", e.target.value)} />
           </Field>
@@ -411,7 +487,7 @@ function EmployeeForm({ initial, onDone }: { initial: WithId<Employee> | null; o
       )}
       <ErrorBox message={error} />
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-        {initial ? <Button type="button" variant="danger" onClick={remove}>Supprimer</Button> : <span />}
+        {initial && tout ? <Button type="button" variant="danger" onClick={remove}>Supprimer</Button> : <span />}
         <Button type="submit" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</Button>
       </div>
     </form>

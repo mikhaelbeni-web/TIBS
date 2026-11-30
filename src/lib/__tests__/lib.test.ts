@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reconcile } from "../reconcile";
-import { checkDpae, dpaeUrgence, isValidNir } from "../dpae";
+import { checkDpae, dpaeUrgence, isValidNir, phraseManque } from "../dpae";
 import { toCents, toIsoDate } from "../money";
 import { debutTableau, rowToBank, rowToEmployee, normalizeHeader } from "../importer";
 
@@ -49,9 +49,17 @@ describe("DPAE", () => {
     expect(r.errors).toContain("Date de fin obligatoire pour un CDD");
     expect(r.errors).toContain("Prénom manquant");
   });
-  it("signale le retard", () => {
+  it("signale le retard sans bloquer l'envoi", () => {
     const r = checkDpae({ dateEmbauche: "2026-10-01", dpaeStatut: "a_declarer" }, "2026-10-31");
-    expect(r.errors.some((e) => e.includes("retard"))).toBe(true);
+    expect(r.warnings.some((e) => e.includes("retard"))).toBe(true);
+    expect(r.errors.some((e) => e.includes("retard"))).toBe(false);
+  });
+  it("liste les champs à demander au gérant", () => {
+    const r = checkDpae({ nom: "X", prenom: "Y", sexe: "M", nationalite: "Française", dateEmbauche: "2026-12-01", heureEmbauche: "08:00", typeContrat: "Extra", dateFinContrat: "2026-12-31", departementNaissance: "99" }, "2026-11-30");
+    expect(r.champs).toEqual(["dateNaissance", "paysNaissance"]);
+    expect(phraseManque(r.champs)).toBe("date de naissance et pays de naissance");
+    const fr = checkDpae({ nom: "X", prenom: "Y", sexe: "M", nationalite: "Française", dateEmbauche: "2026-12-01", heureEmbauche: "08:00", typeContrat: "Extra", dateFinContrat: "2026-12-31", dateNaissance: "1990-01-01", departementNaissance: "75" }, "2026-11-30");
+    expect(fr.champs).toEqual(["lieuNaissance"]);
   });
   it("classe l'urgence", () => {
     expect(dpaeUrgence({ dateEmbauche: "2026-10-30", dpaeStatut: "a_declarer" }, "2026-10-31")).toBe("retard");

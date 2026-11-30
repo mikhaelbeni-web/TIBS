@@ -78,10 +78,11 @@ export interface ExtraDraft extends EmployeeDraft {
 }
 
 /**
- * Convertit une ligne brute en extra déclaré du 1er au dernier jour de `mois` (AAAA-MM).
- * `heure` = heure d'embauche déclarée le 1er.
+ * Convertit une ligne brute en extra déclaré en CDD de `debut` (AAAA-MM-JJ, ou AAAA-MM pour le 1er)
+ * au dernier jour de ce mois. `heure` = heure de prise de fonction.
  */
-export function rowToExtra(cells: unknown[], mois: string, heure = "08:00"): ExtraDraft | null {
+export function rowToExtra(cells: unknown[], debut: string, heure = "08:00"): ExtraDraft | null {
+  const dateEmbauche = /^\d{4}-\d{2}$/.test(debut) ? `${debut}-01` : debut;
   const nomCase = cellStr(cells[0]);
   if (!nomCase || !/\p{L}/u.test(nomCase)) return null;
   const notes: string[] = [];
@@ -142,7 +143,7 @@ export function rowToExtra(cells: unknown[], mois: string, heure = "08:00"): Ext
     lieuNaissance = villeFichier.toUpperCase();
   }
 
-  const [y, m] = mois.split("-").map(Number);
+  const [y, m] = dateEmbauche.split("-").map(Number);
   const fin = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   return {
     nom,
@@ -155,7 +156,7 @@ export function rowToExtra(cells: unknown[], mois: string, heure = "08:00"): Ext
     ...(paysNaissance ? { paysNaissance } : {}),
     nationalite: nationalite || "Française",
     ...(adresse ? { adresse } : {}),
-    dateEmbauche: `${mois}-01`,
+    dateEmbauche,
     heureEmbauche: heure,
     typeContrat: "Extra",
     dateFinContrat: fin,
@@ -173,12 +174,17 @@ export function isExtrasSheet(rows: unknown[][]): boolean {
   return rows.filter(looksLikeExtrasRow).length * 2 >= rows.length;
 }
 
-/** Mois de la prochaine DPAE extras : le mois en cours le 1er, sinon le mois suivant. */
-export function moisExtrasParDefaut(today = new Date().toISOString().slice(0, 10)): string {
+/**
+ * Règle du gérant (30/11/2026) pour la prise de fonction des extras : un fichier entré de 2 jours avant
+ * à 2 jours après un 1er du mois (ex. du 29/11 au 03/12) déclare une prise de fonction ce 1er.
+ * Hors de cette fenêtre : null, la date est à demander.
+ */
+export function debutExtrasParRegle(today: string): string | null {
   const [y, m, d] = today.split("-").map(Number);
-  if (d === 1) return today.slice(0, 7);
-  const n = new Date(Date.UTC(y, m, 1));
-  return n.toISOString().slice(0, 7);
+  if (d <= 3) return `${today.slice(0, 7)}-01`;
+  const prochain = Date.UTC(y, m, 1); // 1er du mois suivant (mois JS : m = mois suivant)
+  const ecart = Math.round((prochain - Date.UTC(y, m - 1, d)) / 86400000);
+  return ecart <= 2 ? new Date(prochain).toISOString().slice(0, 10) : null;
 }
 
 let communes: Promise<Record<string, string>> | null = null;

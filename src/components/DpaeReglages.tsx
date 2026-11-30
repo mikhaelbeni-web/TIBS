@@ -17,7 +17,10 @@ export function useDpaeReglages(): DpaeReglages {
 
 const siretFr = (s: string) => s.replace(/^(\d{3})(\d{3})(\d{3})(\d{5})$/, "$1 $2 $3 $4");
 
-/** Réglages : DPAE des extras envoyées par le robot sur due.urssaf.fr. */
+/**
+ * Réglages : DPAE des extras. L'Urssaf refuse les connexions des serveurs (30/11/2026) : c'est Claude qui remplit
+ * les DPAE depuis l'ordinateur du gérant et les envoie après son OK. Le robot du serveur ne sert plus qu'aux essais.
+ */
 export function DpaeReglagesCard() {
   const { rid, current } = useRestaurant();
   const r = useDpaeReglages();
@@ -36,23 +39,13 @@ export function DpaeReglagesCard() {
     <Card className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">DPAE des extras</h2>
-        <Badge tone={r.envoiAuto ? "green" : "neutral"}>{r.envoiAuto ? "Envoi automatique" : "Coupé"}</Badge>
+        <Badge tone="green">Envoi après ton OK</Badge>
       </div>
       <p className="text-sm text-muted">
-        Le robot remplit la DPAE sur due.urssaf.fr avec le SIRET de {current.nom} ({siretFr(SIRET_DPAE[rid] ?? "")}), pas besoin de mot de passe. Il déclare les
-        extras importés au plus tôt 8 jours avant leur embauche, et range l&rsquo;accusé de réception dans la fiche.
+        Autour du 1er du mois, Claude remplit les DPAE des extras importés sur due.urssaf.fr avec le SIRET de {current.nom} ({siretFr(SIRET_DPAE[rid] ?? "")}),
+        depuis ton ordinateur (l&rsquo;Urssaf refuse les serveurs). Il te les montre et ne les envoie qu&rsquo;après ton OK, puis range l&rsquo;accusé de
+        réception dans la fiche. Il faut ton ordinateur allumé avec Claude ouvert.
       </p>
-      <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3">
-        <span className="min-w-0">
-          <span className="block text-sm font-medium">Envoyer les DPAE automatiquement</span>
-          <span className="block text-xs text-muted">Coupé : le robot ne fait que des essais, rien n&rsquo;est envoyé à l&rsquo;Urssaf.</span>
-        </span>
-        <input type="checkbox" role="switch" className="peer sr-only" checked={Boolean(r.envoiAuto)} onChange={(e) => maj({ envoiAuto: e.target.checked })} />
-        <span
-          aria-hidden
-          className="relative h-7 w-12 shrink-0 rounded-full bg-border transition peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/60 after:absolute after:left-1 after:top-1 after:size-5 after:rounded-full after:bg-surface after:shadow after:transition peer-checked:after:translate-x-5"
-        />
-      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Médecine du travail">
           <Select value={r.sst || SST_PAR_DEFAUT[rid] || ""} onChange={(e) => maj({ sst: e.target.value })}>

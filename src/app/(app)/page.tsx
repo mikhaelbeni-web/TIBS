@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { ListeIncoherences, useIncoherences } from "@/components/Incoherences";
 import { Card, PageHeader } from "@/components/ui";
-import { dpaeUrgence } from "@/lib/dpae";
+import { checkDpae, dpaeUrgence, phraseManque } from "@/lib/dpae";
 import { formatEuros } from "@/lib/money";
 import { prochaineEcheanceTva } from "@/lib/tva";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -54,6 +54,8 @@ export default function Dashboard() {
       todo: todo.length,
       late: todo.filter((e) => dpaeUrgence(e) === "retard").length,
       urgent: todo.filter((e) => dpaeUrgence(e) === "urgent").length,
+      // Il manque des données (fichier des extras incomplet) : l'app les demande au gérant.
+      aCompleter: todo.map((e) => ({ e, champs: checkDpae(e).champs })).filter((x) => x.champs.length > 0),
     };
   }, [employees.items]);
   const due = useMemo(() => {
@@ -80,8 +82,11 @@ export default function Dashboard() {
       href: "/salaries",
       title: "DPAE à faire",
       value: String(dpae.todo),
-      sub: [dpae.late && `${dpae.late} en retard`, dpae.urgent && `${dpae.urgent} à faire avant demain`].filter(Boolean).join(" · ") || "Aucune en retard",
-      alert: dpae.late + dpae.urgent > 0,
+      sub:
+        [dpae.aCompleter.length && `${dpae.aCompleter.length} à compléter`, dpae.late && `${dpae.late} en retard`, dpae.urgent && `${dpae.urgent} à faire avant demain`]
+          .filter(Boolean)
+          .join(" · ") || "Aucune en retard",
+      alert: dpae.late + dpae.urgent + dpae.aCompleter.length > 0,
     },
     {
       href: "/factures?vue=releves",
@@ -132,6 +137,22 @@ export default function Dashboard() {
   return (
     <div>
       <PageHeader title="Tableau de bord" />
+      {dpae.aCompleter.length > 0 && (
+        <Link href="/salaries" className="mb-4 block rounded-card border border-danger bg-danger-soft p-4">
+          <div className="font-semibold">
+            DPAE : il manque des infos pour {dpae.aCompleter.length === 1 ? "1 personne" : `${dpae.aCompleter.length} personnes`}
+          </div>
+          <ul className="mt-1 space-y-0.5 text-sm">
+            {dpae.aCompleter.slice(0, 3).map(({ e, champs }) => (
+              <li key={e.id}>
+                {e.prenom} {e.nom} : {phraseManque(champs)}
+              </li>
+            ))}
+            {dpae.aCompleter.length > 3 && <li>…</li>}
+          </ul>
+          <div className="mt-2 text-sm font-medium text-danger">Compléter →</div>
+        </Link>
+      )}
       {/* Les incohérences d'abord : c'est ce qu'il faut regarder en ouvrant l'app. */}
       <ListeIncoherences data={incoherences} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
