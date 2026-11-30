@@ -29,6 +29,9 @@ const EMPTY: EmployeeDraft = {
 
 const fr = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "");
 
+/** Une personne du fichier des extras, avec le numéro de sa ligne dans le fichier. */
+type LigneExtra = ExtraDraft & { ligne: number };
+
 /** Firestore refuse les champs undefined. */
 function clean<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as T;
@@ -42,8 +45,11 @@ export default function SalariesPage() {
   const [aCompleter, setACompleter] = useState<(keyof Employee)[] | null>(null);
   const [importRows, setImportRows] = useState<EmployeeDraft[] | null>(null);
   const [declaring, setDeclaring] = useState<WithId<Employee> | null>(null);
-  /** Import du fichier des extras. debut vide : fichier entré loin d'un 1er, la date de prise de fonction est demandée. */
-  const [extras, setExtras] = useState<{ raw: unknown[][]; entreLe: string; regle: string | null; debut: string; heure: string; rows: ExtraDraft[] } | null>(null);
+  /**
+   * Import du fichier des extras. debut vide : fichier entré loin d'un 1er, la date de prise de fonction est demandée.
+   * ecartes : lignes du fichier mises de côté par le gérant avant l'import (elles ne sont pas importées).
+   */
+  const [extras, setExtras] = useState<{ raw: unknown[][]; entreLe: string; regle: string | null; debut: string; heure: string; rows: LigneExtra[]; ecartes: number[] } | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"todo" | "all">("todo");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -64,7 +70,7 @@ export default function SalariesPage() {
         // Règle du gérant : fichier entré de 2 jours avant à 2 jours après un 1er → prise de fonction ce 1er.
         const entreLe = aujourdhuiParis();
         const debut = debutExtrasParRegle(entreLe);
-        setExtras({ raw, entreLe, regle: debut, debut: debut ?? "", heure: "08:00", rows: await convertirExtras(raw, debut ?? entreLe, "08:00") });
+        setExtras({ raw, entreLe, regle: debut, debut: debut ?? "", heure: "08:00", rows: await convertirExtras(raw, debut ?? entreLe, "08:00"), ecartes: [] });
         return;
       }
       const rows = (await readSpreadsheet(f)).map(rowToEmployee).filter((r) => r.nom || r.prenom);
@@ -91,13 +97,22 @@ export default function SalariesPage() {
     }
   }
 
-  async function convertirExtras(raw: unknown[][], debut: string, heure: string): Promise<ExtraDraft[]> {
+  async function convertirExtras(raw: unknown[][], debut: string, heure: string): Promise<LigneExtra[]> {
     const communes = await chargerCommunes();
     return raw
-      .map((r) => rowToExtra(r, debut, heure))
-      .filter((r): r is ExtraDraft => r !== null)
+      .map((r, ligne) => ({ ...rowToExtra(r, debut, heure), ligne }))
+      .filter((r): r is LigneExtra => Boolean(r.nom))
       .map((r) => (r.codeCommune ? { ...r, lieuNaissance: communes[r.codeCommune] ?? r.lieuNaissance } : r));
   }
+
+  /** Avant l'import : mettre une personne de côté (corbeille), ou remettre toutes celles écartées. */
+  function ecarter(ligne: number) {
+    if (extras) setExtras({ ...extras, ecartes: [...extras.ecartes, ligne] });
+  }
+  function retablir() {
+    if (extras) setExtras({ ...extras, ecartes: [] });
+  }
+  const extrasVisibles = extras ? extras.rows.filter((r) => !extras.ecartes.includes(r.ligne)) : [];
 
   async function changerDebutExtras(debut: string, heure: string) {
     if (!extras) return;
@@ -118,10 +133,10 @@ export default function SalariesPage() {
   async function confirmExtras() {
     if (!extras || !extras.debut) return;
     const batch = writeBatch(db());
-    for (const r of extras.rows) {
+    for (const r of extrasVisibles) {
       if (dejaLa(r)) continue;
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { notes, codeCommune, ...data } = r;
+      const { notes, codeCommune, ligne, ...data } = r;
       batch.set(doc(collection(db(), "restaurants", rid, "employees")), clean({ ...data, dpaeStatut: "a_declarer", createdAt: Date.now() }));
     }
     try {
@@ -266,7 +281,7 @@ export default function SalariesPage() {
         {editing !== null && <EmployeeForm initial={editing === "new" ? null : editing} champs={aCompleter ?? undefined} onDone={close} />}
       </Sheet>
 
-      <Sheet open={extras !== null} onClose={() => setExtras(null)} title={`Extras : ${extras?.rows.length ?? 0} personne(s)`}>
+      <Sheet open={extras !== null} onClose={() => setExtras(null)} title={`Extras : ${extrasVisibles.length} personne(s)`}>
         {extras && (
           <>
             <div className="mb-3 grid grid-cols-2 gap-3">
@@ -288,22 +303,24 @@ export default function SalariesPage() {
             )}
             {extras.debut && (
               <p className="mb-3 text-sm text-muted">
-                Chaque extra est déclaré en CDD du {fr(extras.debut)} au {fr(extras.rows[0]?.dateFinContrat)}. Touchez ⇄ si le nom et le prénom sont inversés.
+                Chaque extra est déclaré en CDD du {fr(extras.debut)} au {fr(extras.rows[0]?.dateFinContrat)}. Touchez ⇄ si le nom et le prénom sont inversés, 🗑 pour ne pas importer une personne.
                 {extras.debut < extras.entreLe && <span className="text-warning"> Prise de fonction déjà passée : ces DPAE partiront en retard.</span>}
               </p>
             )}
             <ul className="mb-4 space-y-2">
-              {extras.rows.map((r, i) => {
+              {extrasVisibles.map((r) => {
+                const i = extras.rows.indexOf(r);
                 const c = checkDpae({ ...r, dpaeStatut: "a_declarer" });
                 const doublon = dejaLa(r);
                 return (
-                  <li key={i} className="rounded-control border border-border p-2 text-sm">
+                  <li key={r.ligne} className="rounded-control border border-border p-2 text-sm">
                     <div className="flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate">
                         <b>{r.nom}</b> {r.prenom}
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         <button type="button" aria-label="Inverser nom et prénom" className="min-h-9 min-w-9 rounded-control border border-border" onClick={() => inverserNom(i)}>⇄</button>
+                        <button type="button" aria-label={`Ne pas importer ${r.prenom} ${r.nom}`} title="Ne pas importer" className="min-h-9 min-w-9 rounded-control border border-border" onClick={() => ecarter(r.ligne)}>🗑</button>
                         {doublon ? <Badge>Déjà importé</Badge> : c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">À compléter</Badge>}
                       </span>
                     </div>
@@ -320,9 +337,15 @@ export default function SalariesPage() {
                 );
               })}
             </ul>
+            {extras.ecartes.length > 0 && (
+              <p className="mb-3 rounded-control bg-surface-2 p-2 text-sm">
+                {extras.ecartes.length === 1 ? "1 personne écartée, elle ne sera pas importée." : `${extras.ecartes.length} personnes écartées, elles ne seront pas importées.`}{" "}
+                <button type="button" className="min-h-9 underline" onClick={retablir}>Rétablir</button>
+              </p>
+            )}
             <p className="mb-3 text-sm text-muted">Les fiches incomplètes sont importées quand même : l&rsquo;app te demandera ce qui manque (bouton « Compléter »).</p>
-            <Button className="w-full" onClick={confirmExtras} disabled={!extras.debut}>
-              {extras.debut ? `Importer ${extras.rows.filter((r) => !dejaLa(r)).length} extra(s)` : "Choisis la date de prise de fonction"}
+            <Button className="w-full" onClick={confirmExtras} disabled={!extras.debut || extrasVisibles.filter((r) => !dejaLa(r)).length === 0}>
+              {extras.debut ? `Importer ${extrasVisibles.filter((r) => !dejaLa(r)).length} extra(s)` : "Choisis la date de prise de fonction"}
             </Button>
           </>
         )}
@@ -334,14 +357,17 @@ export default function SalariesPage() {
             const c = checkDpae({ ...r, dpaeStatut: "a_declarer" });
             return (
               <li key={i} className="flex items-center justify-between gap-2 rounded-control border border-border p-2 text-sm">
-                <span className="truncate">{r.prenom} {r.nom} · {fr(r.dateEmbauche) || "date ?"}</span>
-                {c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">{c.errors.length} erreur(s)</Badge>}
+                <span className="min-w-0 truncate">{r.prenom} {r.nom} · {fr(r.dateEmbauche) || "date ?"}</span>
+                <span className="flex shrink-0 items-center gap-1">
+                  {c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">{c.errors.length} erreur(s)</Badge>}
+                  <button type="button" aria-label={`Ne pas importer ${r.prenom} ${r.nom}`} title="Ne pas importer" className="min-h-9 min-w-9 rounded-control border border-border" onClick={() => setImportRows(importRows.filter((_, j) => j !== i))}>🗑</button>
+                </span>
               </li>
             );
           })}
         </ul>
-        <p className="mb-3 text-sm text-muted">Les lignes incomplètes sont importées quand même ; vous les compléterez ensuite.</p>
-        <Button className="w-full" onClick={confirmImport}>Importer</Button>
+        <p className="mb-3 text-sm text-muted">Les lignes incomplètes sont importées quand même ; vous les compléterez ensuite. 🗑 : ne pas importer cette personne.</p>
+        <Button className="w-full" onClick={confirmImport} disabled={!importRows?.length}>Importer</Button>
       </Sheet>
 
       <Sheet open={declaring !== null} onClose={() => setDeclaring(null)} title="DPAE effectuée">
