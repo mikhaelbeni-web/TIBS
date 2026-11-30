@@ -7,6 +7,11 @@ import { adminDb } from "@/lib/server/admin";
 import { declarerLot, type ResultatDpae } from "@/lib/server/dpaeBot";
 
 export const maxDuration = 300;
+/**
+ * due.urssaf.fr coupe la connexion depuis la région américaine par défaut (iad1) : ERR_CONNECTION_RESET
+ * à l'essai du 30/11/2026. Le robot tourne donc à Paris.
+ */
+export const preferredRegion = "cdg1";
 
 /**
  * GET /api/cron/dpae (Authorization: Bearer CRON_SECRET), appelé toutes les heures par GitHub Actions.
@@ -94,5 +99,5 @@ export async function GET(request: Request) {
     );
     out[r.id] = { mode: essai ? "essai" : "envoi", candidats: lot.length, traites: res.traites, reussis, reste: res.reste, erreurs: [...new Set(messages)].slice(0, 5) };
   }
-  return Response.json(out);
+  return Response.json({ ...out, region: process.env.VERCEL_REGION ?? null });
 }
