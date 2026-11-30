@@ -69,9 +69,14 @@ export function prenomsUrssaf(prenom: string): string {
     .join(", ");
 }
 
-/** Commune de naissance (32 caractères au plus), en capitales sans accents. */
+/**
+ * Commune de naissance (32 caractères au plus), en capitales sans accents.
+ * Paris, Lyon, Marseille : l'Urssaf demande l'arrondissement sous la forme « PARIS 10 ».
+ */
 export function communeUrssaf(commune: string): string {
-  return sansAccents(commune).toUpperCase().replace(/\s+/g, " ").trim().slice(0, 32);
+  const c = sansAccents(commune).toUpperCase().replace(/\s+/g, " ").trim();
+  const arr = c.match(/^(PARIS|LYON|MARSEILLE) (\d{1,2})(?:E|ER|EME)?(?: ARRONDISSEMENT)?$/);
+  return (arr ? `${arr[1]} ${Number(arr[2])}` : c).slice(0, 32);
 }
 
 /** Pays de naissance (20 caractères au plus) : « Centrafricaine, République » → « CENTRAFRICAINE ». */

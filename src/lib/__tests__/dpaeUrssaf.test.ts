@@ -30,7 +30,7 @@ const regexDate = /^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])\/[0-9]{4}$/;
 describe("DPAE due.urssaf.fr", () => {
   it("met les valeurs au format du formulaire", () => {
     const v = valeursDpae(base, "83427809500015", { sst: "MT175" });
-    expect(v).toMatchObject({ sexe: "0", nomNaissance: "DURAND", nomMarital: "", prenoms: "Jean, Paul", contrat: "CDD", dateFin: "31/01/2027", dateEmbauche: "01/01/2027", departement: "75", commune: "PARIS 19E ARRONDISSEMENT", pays: "", sst: "MT175", periodeEssaiJours: 0 });
+    expect(v).toMatchObject({ sexe: "0", nomNaissance: "DURAND", nomMarital: "", prenoms: "Jean, Paul", contrat: "CDD", dateFin: "31/01/2027", dateEmbauche: "01/01/2027", departement: "75", commune: "PARIS 19", pays: "", sst: "MT175", periodeEssaiJours: 0 });
     expect(v.nir).toBe("1 99 05 75 119 001 59");
     expect(regexNir.test(v.nir)).toBe(true);
     expect(regexPrenom.test(v.prenoms)).toBe(true);
@@ -48,6 +48,9 @@ describe("DPAE due.urssaf.fr", () => {
     expect(prenomsUrssaf("Marcellin-Gabriel")).toBe("Marcellin-Gabriel");
     expect(prenomsUrssaf("Md  Foygul")).toBe("Md, Foygul");
     expect(communeUrssaf("Saint-Étienne-du-Rouvray")).toBe("SAINT-ETIENNE-DU-ROUVRAY");
+    expect(communeUrssaf("Marseille 8e Arrondissement")).toBe("MARSEILLE 8");
+    expect(communeUrssaf("Lyon 1er Arrondissement")).toBe("LYON 1");
+    expect(communeUrssaf("Paris")).toBe("PARIS");
     expect(paysUrssaf("Côte D'Ivoire")).toBe("COTE D'IVOIRE");
     expect(nirAvecEspaces("2 85 02 99 351 002 22")).toBe("2 85 02 99 351 002 22");
   });
