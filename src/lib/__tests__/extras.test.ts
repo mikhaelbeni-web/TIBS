@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isExtrasSheet, moisExtrasParDefaut, nirInfo, rowToExtra, splitNomPrenom } from "../extras";
+import { debutExtrasParRegle, isExtrasSheet, nirInfo, rowToExtra, splitNomPrenom } from "../extras";
 
 // Données fictives (NIR inventés avec une clé valide).
 const D = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -28,11 +28,29 @@ describe("extras", () => {
     expect(b?.notes).toContain("Nationalité absente du fichier : Française par défaut");
   });
 
-  it("reconnaît le fichier extras et le mois par défaut", () => {
+  it("reconnaît le fichier extras", () => {
     expect(isExtrasSheet([["a b", "199057511900159"], ["c d", "285029935100222"]])).toBe(true);
     expect(isExtrasSheet([["Nom", "Prénom", "NIR"], ["a", "b", "199057511900159"]])).toBe(false);
-    expect(moisExtrasParDefaut("2026-11-30")).toBe("2026-12");
-    expect(moisExtrasParDefaut("2026-12-01")).toBe("2026-12");
-    expect(moisExtrasParDefaut("2026-12-15")).toBe("2027-01");
+  });
+
+  it("règle du 1er : fichier entré de 2 jours avant à 2 jours après un 1er, sinon date à demander", () => {
+    expect(debutExtrasParRegle("2026-11-28")).toBeNull();
+    expect(debutExtrasParRegle("2026-11-29")).toBe("2026-12-01");
+    expect(debutExtrasParRegle("2026-11-30")).toBe("2026-12-01");
+    expect(debutExtrasParRegle("2026-12-01")).toBe("2026-12-01");
+    expect(debutExtrasParRegle("2026-12-03")).toBe("2026-12-01");
+    expect(debutExtrasParRegle("2026-12-04")).toBeNull();
+    expect(debutExtrasParRegle("2026-12-15")).toBeNull();
+    // Mois de 31 jours, fin d'année, février.
+    expect(debutExtrasParRegle("2026-12-29")).toBeNull();
+    expect(debutExtrasParRegle("2026-12-30")).toBe("2027-01-01");
+    expect(debutExtrasParRegle("2026-12-31")).toBe("2027-01-01");
+    expect(debutExtrasParRegle("2027-02-26")).toBeNull();
+    expect(debutExtrasParRegle("2027-02-27")).toBe("2027-03-01");
+  });
+
+  it("prise de fonction en cours de mois : CDD jusqu'à la fin du mois", () => {
+    const c = rowToExtra(["MARTIN PAUL", "199057511900159", D("1990-05-03"), "M", "LIVREUR"], "2027-01-15", "11:30");
+    expect(c).toMatchObject({ dateEmbauche: "2027-01-15", dateFinContrat: "2027-01-31", heureEmbauche: "11:30" });
   });
 });

@@ -21,37 +21,71 @@ export interface DpaeCheck {
   ok: boolean;
   errors: string[];
   warnings: string[];
+  /** Champs de la fiche à compléter ou corriger pour que la DPAE puisse partir. */
+  champs: (keyof Employee)[];
 }
 
 export function checkDpae(e: Partial<Employee>, today = new Date().toISOString().slice(0, 10)): DpaeCheck {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const champs: (keyof Employee)[] = [];
+  const manque = (k: keyof Employee, message: string) => {
+    errors.push(message);
+    if (!champs.includes(k)) champs.push(k);
+  };
   const required: [keyof Employee, string][] = [
-    ["nom", "Nom"],
-    ["prenom", "Prénom"],
-    ["sexe", "Sexe"],
-    ["dateNaissance", "Date de naissance"],
-    ["departementNaissance", "Département de naissance"],
-    ["nationalite", "Nationalité"],
-    ["dateEmbauche", "Date d'embauche"],
-    ["heureEmbauche", "Heure d'embauche"],
-    ["typeContrat", "Type de contrat"],
+    ["nom", "Nom manquant"],
+    ["prenom", "Prénom manquant"],
+    ["sexe", "Sexe manquant"],
+    ["dateNaissance", "Date de naissance manquante"],
+    ["departementNaissance", "Département de naissance manquant"],
+    ["nationalite", "Nationalité manquante"],
+    ["dateEmbauche", "Date d'embauche manquante"],
+    ["heureEmbauche", "Heure d'embauche manquante"],
+    ["typeContrat", "Type de contrat manquant"],
   ];
-  for (const [k, label] of required) if (!e[k]) errors.push(`${label} manquant`);
-  if (!e.lieuNaissance && !e.paysNaissance) errors.push("Lieu de naissance manquant");
+  for (const [k, message] of required) if (!e[k]) manque(k, message);
+  // Le formulaire de l'Urssaf demande la commune (né en France) ou le pays (né à l'étranger, département 99).
+  const etranger = e.departementNaissance === "99" || Boolean(e.paysNaissance);
+  if (etranger && !e.paysNaissance) manque("paysNaissance", "Pays de naissance manquant");
+  else if (!etranger && !e.lieuNaissance) manque("lieuNaissance", "Lieu de naissance manquant");
 
   if (!e.nir) warnings.push("NIR absent : la DPAE reste possible, mais il faudra le fournir dès que connu");
-  else if (!isValidNir(e.nir)) errors.push("NIR invalide (clé de contrôle incorrecte)");
+  else if (!isValidNir(e.nir)) manque("nir", "NIR invalide (clé de contrôle incorrecte)");
 
-  if ((e.typeContrat === "CDD" || e.typeContrat === "Extra") && !e.dateFinContrat) errors.push("Date de fin obligatoire pour un CDD");
+  if ((e.typeContrat === "CDD" || e.typeContrat === "Extra") && !e.dateFinContrat) manque("dateFinContrat", "Date de fin obligatoire pour un CDD");
 
   if (e.dateEmbauche && e.dpaeStatut !== "declaree") {
     const delta = Math.round((Date.parse(e.dateEmbauche) - Date.parse(today)) / 86400000);
-    if (delta < 0) errors.push("Embauche déjà commencée : DPAE en retard, à faire immédiatement");
+    // Pas bloquant : une DPAE en retard doit partir tout de suite (règle du 1er : fichier entré jusqu'au 3).
+    if (delta < 0) warnings.push("Prise de fonction déjà passée : DPAE en retard, à envoyer tout de suite");
     else if (delta <= 1) warnings.push(delta === 0 ? "Prise de poste aujourd'hui : DPAE à faire avant l'heure d'embauche" : "Prise de poste demain : DPAE à faire aujourd'hui");
     else if (delta > 8) warnings.push("Embauche dans plus de 8 jours : la DPAE ne peut pas encore être faite");
   }
-  return { ok: errors.length === 0, errors, warnings };
+  return { ok: errors.length === 0, errors, warnings, champs };
+}
+
+/** Libellés des champs à compléter, pour la question posée au gérant. */
+export const LIBELLES_CHAMPS: Partial<Record<keyof Employee, string>> = {
+  nom: "nom",
+  prenom: "prénom",
+  sexe: "sexe",
+  dateNaissance: "date de naissance",
+  departementNaissance: "département de naissance",
+  lieuNaissance: "commune de naissance",
+  paysNaissance: "pays de naissance",
+  nationalite: "nationalité",
+  nir: "n° de sécurité sociale",
+  dateEmbauche: "date de prise de fonction",
+  heureEmbauche: "heure de prise de fonction",
+  typeContrat: "type de contrat",
+  dateFinContrat: "date de fin de contrat",
+};
+
+/** ["dateNaissance", "paysNaissance"] → « date de naissance et pays de naissance » */
+export function phraseManque(champs: (keyof Employee)[]): string {
+  const l = champs.map((c) => LIBELLES_CHAMPS[c] ?? String(c));
+  return l.length <= 1 ? (l[0] ?? "") : `${l.slice(0, -1).join(", ")} et ${l.at(-1)}`;
 }
 
 /** Fiche texte à recopier dans le formulaire DPAE en ligne. */
