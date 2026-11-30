@@ -38,3 +38,11 @@ jobs:
           code=$(curl -sS -o laddition.json -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" https://tibs.vercel.app/api/cron/laddition)
           cat laddition.json; echo
           test "$code" = "200"
+      - name: Appeler /api/cron/dpae (DPAE des extras, seulement si l'envoi automatique est activé)
+        if: always()
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          code=$(curl -sS -o dpae.json -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" https://tibs.vercel.app/api/cron/dpae)
+          cat dpae.json; echo
+          test "$code" = "200"

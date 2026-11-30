@@ -7,6 +7,7 @@ import { checkDpae, dpaeSheet } from "@/lib/dpae";
 import { useRestaurant } from "@/components/RestaurantProvider";
 import { db } from "@/lib/firebase";
 import { readSheetRaw, readSpreadsheet, rowToEmployee, type EmployeeDraft } from "@/lib/importer";
+import { useDpaeReglages } from "@/components/DpaeReglages";
 import { chargerCommunes, isExtrasSheet, moisExtrasParDefaut, rowToExtra, type ExtraDraft } from "@/lib/extras";
 import type { Employee, TypeContrat, WithId } from "@/lib/types";
 import { useCollection } from "@/lib/useCollection";
@@ -39,6 +40,7 @@ export default function SalariesPage() {
   const [editing, setEditing] = useState<WithId<Employee> | "new" | null>(null);
   const [importRows, setImportRows] = useState<EmployeeDraft[] | null>(null);
   const [declaring, setDeclaring] = useState<WithId<Employee> | null>(null);
+  const dpaeReglages = useDpaeReglages();
   const [extras, setExtras] = useState<{ raw: unknown[][]; mois: string; heure: string; rows: ExtraDraft[] } | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"todo" | "all">("todo");
@@ -149,6 +151,12 @@ export default function SalariesPage() {
         <a className="underline" href="/modele-salaries.csv" download>Télécharger le modèle Excel/CSV</a>.
       </p>
 
+      <p className="mb-4 rounded-control bg-surface-2 p-3 text-sm">
+        DPAE des extras par le robot :{" "}
+        {dpaeReglages.envoiAuto ? <b>envoi automatique activé</b> : <b>coupé (essais seulement)</b>}.{" "}
+        <a className="underline" href="/reglages">Réglages</a>
+      </p>
+
       <div className="mb-4 flex gap-2">
         <Button variant={filter === "todo" ? "primary" : "secondary"} onClick={() => setFilter("todo")}>À déclarer</Button>
         <Button variant={filter === "all" ? "primary" : "secondary"} onClick={() => setFilter("all")}>Tous ({items.length})</Button>
@@ -181,6 +189,11 @@ export default function SalariesPage() {
                       <Badge tone="red">Incomplet</Badge>
                     )}
                   </div>
+                  {e.dpaeRobot && (
+                    <p className={`text-sm ${e.dpaeRobot.ok ? "text-muted" : "text-danger"}`}>
+                      Robot{e.dpaeRobot.essai ? " (essai)" : ""}, le {new Date(e.dpaeRobot.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} : {e.dpaeRobot.message}
+                    </p>
+                  )}
                   {e.dpaeStatut === "declaree" ? (
                     <p className="text-sm text-muted">
                       Déclarée le {fr(e.dpaeDateDeclaration)}{e.dpaeNumeroAccuse ? ` · accusé n° ${e.dpaeNumeroAccuse}` : ""}

@@ -33,8 +33,13 @@ export interface Employee {
   dpaeStatut: StatutDpae;
   dpaeDateDeclaration?: string;
   dpaeNumeroAccuse?: string;
-  /** Envoi par le robot net-entreprises : dernière tentative et son résultat. */
-  dpaeRobot?: { at: number; ok: boolean; message: string };
+  /**
+   * Robot DPAE (due.urssaf.fr) : dernier passage. essai = formulaire rempli et contrôlé sans envoi.
+   * envoye = le bouton « Envoyer » a été cliqué : plus jamais de nouvel envoi automatique pour cette fiche.
+   */
+  dpaeRobot?: { at: number; ok: boolean; message: string; essai?: boolean; envoye?: boolean };
+  /** Texte de la page de confirmation de l'Urssaf après l'envoi par le robot. */
+  dpaeAccuseTexte?: string;
   createdAt: number;
 }
 

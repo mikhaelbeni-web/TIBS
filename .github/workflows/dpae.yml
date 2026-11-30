@@ -1,28 +1,46 @@
-# DPAE des extras par le robot net-entreprises.
-# Pour l'instant : exploration des écrans DPAE à la main (rien n'est envoyé).
-# Le relevé des écrans part dans le journal Vercel (privé), jamais ici : ce journal est public.
-name: DPAE net-entreprises
+# DPAE des extras sur due.urssaf.fr, lancée à la main.
+# - essai : remplit et contrôle les formulaires sans rien envoyer ;
+# - envoi : envoie les DPAE des extras qui commencent d'ici 7 jours (seulement si l'envoi automatique est activé dans Réglages).
+# L'envoi automatique tourne aussi toutes les heures avec le relevé des mails.
+# Ce journal est public : la réponse ne contient que des compteurs, jamais un nom.
+name: DPAE extras
 
 on:
   workflow_dispatch:
     inputs:
+      action:
+        description: "essai (sans envoi) ou envoi"
+        required: true
+        default: essai
+        type: choice
+        options:
+          - essai
+          - envoi
       restaurant:
         description: "19e, 17e ou vide pour les deux"
         required: false
         default: "19e"
+      limite:
+        description: "Nombre maximum de fiches (essai)"
+        required: false
+        default: "3"
 
 jobs:
-  explorer:
+  dpae:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
-      - name: Explorer les écrans DPAE (sans envoi)
+      - name: Appeler /api/cron/dpae
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          ACTION: ${{ inputs.action }}
           R: ${{ inputs.restaurant }}
+          LIMITE: ${{ inputs.limite }}
         run: |
           if [ -z "$CRON_SECRET" ]; then echo "Secret CRON_SECRET absent"; exit 1; fi
           case "$R" in 19e|17e|"") ;; *) echo "restaurant inconnu"; exit 1;; esac
-          code=$(curl -sS -o out.json -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" "https://tibs.vercel.app/api/cron/dpae?explorer=1&r=$R")
+          case "$LIMITE" in ''|*[!0-9]*) LIMITE=3;; esac
+          ESSAI=0; [ "$ACTION" = "essai" ] && ESSAI=1
+          code=$(curl -sS -o out.json -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" "https://tibs.vercel.app/api/cron/dpae?essai=$ESSAI&r=$R&limite=$LIMITE")
           cat out.json; echo
           test "$code" = "200"
