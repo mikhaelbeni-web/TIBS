@@ -6,14 +6,17 @@ import type { Employee } from "./types";
  * DPAE des extras envoyées par Claude depuis le navigateur du gérant : les sites de l'Urssaf refusent
  * les connexions venant de serveurs (constat du 30/11/2026), le robot du serveur ne peut donc pas envoyer.
  *
- * Déroulé (formule choisie par le gérant le 30/11/2026 : « je remplis, tu valides d'un tap ») :
- * 1. Claude ouvre Tibs dans le navigateur intégré de l'app Claude du gérant et appelle window.tibsDpae.lister().
+ * Déroulé (formule choisie par le gérant le 30/11/2026 : « je remplis, tu valides d'un tap », dans Tibs comme pour Uber) :
+ * 1. Claude ouvre Tibs dans le navigateur intégré de l'app Claude du gérant et appelle window.tibsDpae.lister(),
+ *    puis publier(rid, { actif: true, debut, total, etape }) : la fenêtre « DPAE en direct » (DpaeDirect) apparaît dans Tibs.
  * 2. Pour chaque fiche prête, dans un onglet https://www.due.urssaf.fr/declarant/index.jsf :
  *    scriptSiret(siret), puis scriptRemplissage(valeurs, n, total) : verrous posés (rien ne peut partir),
  *    formulaire rempli puis contrôlé par la page elle-même (ValidationBeforeSubmit).
- * 3. Claude montre les fiches au gérant et attend son OK.
- * 4. Après le OK seulement : scriptEnvoi() lève les verrous et clique « Envoyer la déclaration »,
- *    puis Claude lit l'accusé et appelle window.tibsDpae.enregistrer(...).
+ * 3. Claude publie la fiche remplie (publier(rid, { fiche, attente })) et attend le bouton du gérant dans Tibs
+ *    (attendre(rid, id, ms) → { reponse: { action: "valider" | "passer" } }). Une fiche validée d'avance (valide) ne redemande rien.
+ * 4. Après « valider » seulement : SCRIPT_ENVOI lève les verrous et clique « Envoyer la déclaration »,
+ *    puis Claude lit l'accusé (SCRIPT_LECTURE) et appelle window.tibsDpae.enregistrer(...).
+ * 5. terminer(rid, { ok, message, enAttente }) : bilan dans la fenêtre ; les fiches restées en attente peuvent y être validées d'avance.
  *
  * Ces fonctions renvoient le code JavaScript à exécuter dans l'onglet de l'Urssaf (formulaire public, SIRET seul).
  */

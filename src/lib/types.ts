@@ -40,6 +40,8 @@ export interface Employee {
   dpaeRobot?: { at: number; ok: boolean; message: string; essai?: boolean; envoye?: boolean };
   /** Texte de la page de confirmation de l'Urssaf après l'envoi par le robot. */
   dpaeAccuseTexte?: string;
+  /** Le gérant a validé d'avance l'envoi de la DPAE (fenêtre « DPAE en direct ») : Claude l'envoie au passage suivant sans redemander. */
+  dpaeValidation?: { at: number };
   createdAt: number;
 }
 
