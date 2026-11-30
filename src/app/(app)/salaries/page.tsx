@@ -147,6 +147,12 @@ export default function SalariesPage() {
     }
   }
 
+  /** Supprime une fiche importée mais pas encore déclarée (demande du gérant : pouvoir écarter quelqu'un même après l'import). */
+  async function supprimer(e: WithId<Employee>) {
+    if (!confirm(`Supprimer ${e.prenom} ${e.nom} ? La fiche disparaît de Tibs, rien n'est envoyé à l'Urssaf.`)) return;
+    await deleteDoc(doc(db(), "restaurants", rid, "employees", e.id));
+  }
+
   async function copySheet(e: Employee) {
     try {
       await navigator.clipboard.writeText(dpaeSheet(e));
@@ -267,6 +273,7 @@ export default function SalariesPage() {
                       <>
                         <Button variant="secondary" onClick={() => copySheet(e)} disabled={!check.ok}>Copier fiche DPAE</Button>
                         <Button className="col-span-2" onClick={() => setDeclaring(e)} disabled={!check.ok}>Marquer déclarée</Button>
+                        <Button className="col-span-2" variant="danger" onClick={() => supprimer(e)} aria-label={`Supprimer ${e.prenom} ${e.nom}`}>Supprimer</Button>
                       </>
                     )}
                   </div>
