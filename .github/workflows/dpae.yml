@@ -1,0 +1,28 @@
+# DPAE des extras par le robot net-entreprises.
+# Pour l'instant : exploration des écrans DPAE à la main (rien n'est envoyé).
+# Le relevé des écrans part dans le journal Vercel (privé), jamais ici : ce journal est public.
+name: DPAE net-entreprises
+
+on:
+  workflow_dispatch:
+    inputs:
+      restaurant:
+        description: "19e, 17e ou vide pour les deux"
+        required: false
+        default: "19e"
+
+jobs:
+  explorer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Explorer les écrans DPAE (sans envoi)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          R: ${{ inputs.restaurant }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "Secret CRON_SECRET absent"; exit 1; fi
+          case "$R" in 19e|17e|"") ;; *) echo "restaurant inconnu"; exit 1;; esac
+          code=$(curl -sS -o out.json -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" "https://tibs.vercel.app/api/cron/dpae?explorer=1&r=$R")
+          cat out.json; echo
+          test "$code" = "200"
