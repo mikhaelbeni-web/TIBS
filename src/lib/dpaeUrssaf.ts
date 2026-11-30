@@ -22,6 +22,9 @@ export const SIRET_DPAE: Record<string, string> = {
   "17e": "98095860700023", // PRONY, 48 rue de Prony (enseigne TIB'S)
 };
 
+/** Médecine du travail des deux restaurants : CIAMT (175), confirmé par le gérant le 30/11/2026. */
+export const SST_PAR_DEFAUT: Record<string, string> = { "19e": "MT175", "17e": "MT175" };
+
 /** Services de santé au travail proposés par le formulaire (Île-de-France), pour les réglages. */
 export const SST_URSSAF: [string, string][] = [
   ["MT175", "175 - CIAMT"],

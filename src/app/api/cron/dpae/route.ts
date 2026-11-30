@@ -1,5 +1,5 @@
 import { checkDpae } from "@/lib/dpae";
-import { aujourdhuiParis, candidatsDpae, SIRET_DPAE, valeursDpae, type DpaeReglages } from "@/lib/dpaeUrssaf";
+import { aujourdhuiParis, candidatsDpae, SIRET_DPAE, SST_PAR_DEFAUT, valeursDpae, type DpaeReglages } from "@/lib/dpaeUrssaf";
 import { safeEqual } from "@/lib/ingest";
 import { RESTAURANTS } from "@/lib/restaurants";
 import type { Employee } from "@/lib/types";
@@ -60,7 +60,7 @@ export async function GET(request: Request) {
     const messages: string[] = [];
     let reussis = 0;
     const res = await declarerLot(
-      lot.map((e) => ({ cle: e.id, valeurs: valeursDpae(e, SIRET_DPAE[r.id], reglages) })),
+      lot.map((e) => ({ cle: e.id, valeurs: valeursDpae(e, SIRET_DPAE[r.id], { ...reglages, sst: reglages.sst || SST_PAR_DEFAUT[r.id] }) })),
       essai,
       restant - 25_000,
       async (id, x) => {

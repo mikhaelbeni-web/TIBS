@@ -4,7 +4,7 @@ import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { useRestaurant } from "@/components/RestaurantProvider";
 import { Badge, Card, ErrorBox, Field, Input, Select } from "@/components/ui";
-import { SIRET_DPAE, SST_URSSAF, type DpaeReglages } from "@/lib/dpaeUrssaf";
+import { SIRET_DPAE, SST_PAR_DEFAUT, SST_URSSAF, type DpaeReglages } from "@/lib/dpaeUrssaf";
 import { db } from "@/lib/firebase";
 
 /** Écoute restaurants/{rid}/settings/dpae. */
@@ -54,9 +54,9 @@ export function DpaeReglagesCard() {
         />
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Médecine du travail" hint="Vide : celle que l'Urssaf propose pour ce SIRET.">
-          <Select value={r.sst ?? ""} onChange={(e) => maj({ sst: e.target.value })}>
-            <option value="">Celle proposée par l&rsquo;Urssaf</option>
+        <Field label="Médecine du travail">
+          <Select value={r.sst || SST_PAR_DEFAUT[rid] || ""} onChange={(e) => maj({ sst: e.target.value })}>
+            {!SST_PAR_DEFAUT[rid] && <option value="">Celle proposée par l&rsquo;Urssaf</option>}
             {SST_URSSAF.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
