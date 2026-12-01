@@ -1,6 +1,6 @@
 "use client";
 
-import { doc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { Fragment, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { Badge, Button, ErrorBox } from "@/components/ui";
@@ -98,6 +98,26 @@ export function DpaeDirect() {
     setErreur(null);
     try {
       await demanderPassage(rid);
+    } catch (e) {
+      setErreur((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * « Tout valider » (demande du gérant, 2026-12-01 10:35 : « tout validé en une fois ») : valide d'avance toutes les fiches
+   * restantes et demande le passage ; Claude les envoie d'affilée et rend compte avec l'accusé de chacune.
+   */
+  async function validerTout() {
+    setBusy(true);
+    setErreur(null);
+    try {
+      const at = horodatage();
+      const batch = writeBatch(db());
+      for (const fe of restent) batch.update(doc(db(), "restaurants", rid, "employees", fe.id), { dpaeValidation: { at } });
+      batch.set(direct, { fin: { ...d.fin, enAttente: (d.fin?.enAttente ?? []).map((x) => ({ ...x, valide: true })) }, demande: { at } }, { merge: true });
+      await batch.commit();
     } catch (e) {
       setErreur((e as Error).message);
     } finally {
@@ -237,6 +257,11 @@ export function DpaeDirect() {
           <p className="text-sm font-semibold">
             {restent.length ? "Fiches prêtes, pas encore validées" : "Tout est validé : j'enverrai ces fiches à mon prochain passage"}
           </p>
+          {restent.length > 1 && (
+            <Button className="mt-2 w-full" disabled={busy} onClick={validerTout}>
+              Tout valider ({restent.length} fiches) : j&rsquo;envoie tout d&rsquo;affilée
+            </Button>
+          )}
           <ul className="mt-2 space-y-2">
             {d.fin!.enAttente!.map((fe) => (
               <li key={fe.id} className="flex items-center justify-between gap-2 text-sm">
@@ -259,7 +284,7 @@ export function DpaeDirect() {
               </li>
             ))}
           </ul>
-          {restent.length > 0 && <p className="mt-2 text-xs text-muted">Valider ici, c&rsquo;est donner ton OK : je l&rsquo;enverrai à mon prochain passage, sans te redemander.</p>}
+          {restent.length > 0 && <p className="mt-2 text-xs text-muted">Valider ici, c&rsquo;est donner ton OK : j&rsquo;envoie sans te redemander, et je te rends compte avec l&rsquo;accusé de l&rsquo;Urssaf de chaque déclaration.</p>}
         </div>
       )}
 
