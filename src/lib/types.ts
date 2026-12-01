@@ -42,6 +42,8 @@ export interface Employee {
   dpaeAccuseTexte?: string;
   /** Le gérant a validé d'avance l'envoi de la DPAE (fenêtre « DPAE en direct ») : Claude l'envoie au passage suivant sans redemander. */
   dpaeValidation?: { at: number };
+  /** Accusé de réception de l'Urssaf en PDF, rangé sur la fiche (employees/{id}/documents/dpaeAccuse, servi par /api/dpae/accuse). */
+  dpaeAccusePdf?: { le: number; taille: number; reference?: string };
   createdAt: number;
 }
 

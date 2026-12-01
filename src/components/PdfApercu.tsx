@@ -11,10 +11,12 @@ const ZOOMS = [1, 1.5, 2, 3];
 const MAX_PIXELS = 12_000_000;
 
 /**
- * PDF joint à un mail, récupéré à la demande depuis Gmail (rien n'est stocké).
- * requete : « i=<id À vérifier> », « c=releve&i=<id relevé> » ou « f=<id facture> ».
+ * PDF récupéré à la demande auprès de l'app, avec le jeton du gérant.
+ * Par défaut un PDF joint à un mail (/api/gmail/pdf, rien n'est stocké) :
+ * requete « i=<id À vérifier> », « c=releve&i=<id relevé> » ou « f=<id facture> ».
+ * base : une autre route au même contrat (ex. /api/dpae/accuse avec « e=<id salarié> »).
  */
-export function usePdf(requete: string) {
+export function usePdf(requete: string, base = "/api/gmail/pdf") {
   const { rid } = useRestaurant();
   const { user } = useAuth();
   const [data, setData] = useState<ArrayBuffer | null>(null);
@@ -26,7 +28,7 @@ export function usePdf(requete: string) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/gmail/pdf?r=${rid}&${requete}`, {
+      const res = await fetch(`${base}?r=${rid}&${requete}`, {
         method: "POST",
         headers: { authorization: `Bearer ${await user.getIdToken()}` },
       });
@@ -44,7 +46,7 @@ export function usePdf(requete: string) {
     } finally {
       setBusy(false);
     }
-  }, [rid, user, requete]);
+  }, [rid, user, requete, base]);
 
   return { data, busy, error, charger };
 }
@@ -102,7 +104,18 @@ export function PdfApercu({ requete, nom }: { requete: string; nom: string }) {
  * Pages du PDF dessinées par l'app (pdf.js, en images) : l'affichage est le même sur Chrome, Firefox, Safari
  * et téléphone, sans passer par le lecteur PDF du navigateur. Boutons zoom et « Télécharger ».
  */
-export function PdfPages({ data, fichier, hauteur = "max-h-[70dvh]" }: { data: ArrayBuffer; fichier: string; hauteur?: string }) {
+export function PdfPages({
+  data,
+  fichier,
+  hauteur = "max-h-[70dvh]",
+  libelle = "la facture",
+}: {
+  data: ArrayBuffer;
+  fichier: string;
+  hauteur?: string;
+  /** Ce que montre le PDF, pour le texte d'attente (« la facture », « l'accusé »). */
+  libelle?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0);
   const [etat, setEtat] = useState<{ erreur?: string; reste?: number; pages?: number }>({});
@@ -179,7 +192,7 @@ export function PdfPages({ data, fichier, hauteur = "max-h-[70dvh]" }: { data: A
         </button>
       </div>
       <div ref={ref} className={`${hauteur} space-y-2 overflow-auto overscroll-contain rounded-control bg-surface-2 p-2`}>
-        <p className="p-4 text-center text-sm text-muted">Affichage de la facture…</p>
+        <p className="p-4 text-center text-sm text-muted">Affichage de {libelle}…</p>
       </div>
       {etat.reste ? <p className="text-xs text-muted">{etat.reste} page(s) de plus : télécharge le PDF pour tout voir.</p> : null}
       <ErrorBox message={etat.erreur ?? null} />

@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { scriptRemplissage, scriptSiret, SCRIPT_CADRAGE, SCRIPT_ENVOI, SCRIPT_LECTURE, trierExtras, URL_DUE } from "@/lib/dpaeNavigateur";
 import { maintenantParis, priseDeFonctionPassee, type ActionDirect, type DpaeDirectDoc, type FicheEnAttente } from "@/lib/dpaeDirect";
+import { DUREE_DEPOT_MS } from "@/lib/dpaeDepot";
 import { aujourdhuiParis, referenceAccuse, SIRET_DPAE, SST_PAR_DEFAUT, valeursDpae, type DpaeReglages } from "@/lib/dpaeUrssaf";
 import { db } from "@/lib/firebase";
 import { RESTAURANTS, type RestaurantId } from "@/lib/restaurants";
@@ -36,7 +37,7 @@ export function DpaePont() {
       valide: Boolean(e.dpaeValidation?.at),
     });
     const pont = {
-      version: 3,
+      version: 4,
       url: URL_DUE,
       /**
        * Fiches des deux restaurants : prêtes (avec les valeurs du formulaire), incomplètes, plus tard, anciennes ;
@@ -144,6 +145,18 @@ export function DpaePont() {
           dpaeRobot: { at: Date.now(), ok: true, message: "Envoyée par Claude depuis ton ordinateur, après ton OK", envoye: true },
         });
         return reference ? `déclarée, accusé ${reference}` : "déclarée (référence non trouvée dans le texte)";
+      },
+      /**
+       * Code de dépôt des accusés PDF (2 h) : écrit dans settings/dpaeDepot et renvoyé.
+       * Il ne permet qu'une chose, PUT /api/dpae/accuse?r=<rid> (en-tête x-tibs-depot) : ranger un accusé
+       * sur la fiche déjà déclarée qui porte cette référence. Voir src/lib/dpaeDepot.ts.
+       */
+      async codeDepot(rid: RestaurantId) {
+        const octets = crypto.getRandomValues(new Uint8Array(24));
+        const code = Array.from(octets, (o) => o.toString(16).padStart(2, "0")).join("");
+        const creeLe = Date.now();
+        await setDoc(doc(db(), "restaurants", rid, "settings", "dpaeDepot"), { code, creeLe, expireAt: creeLe + DUREE_DEPOT_MS, par: user.uid });
+        return code;
       },
     };
     (window as unknown as { tibsDpae?: typeof pont }).tibsDpae = pont;
