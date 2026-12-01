@@ -2,6 +2,7 @@
 
 import { addDoc, collection, deleteDoc, doc, updateDoc, writeBatch } from "firebase/firestore";
 import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
+import { AccuseDpae } from "@/components/AccuseDpae";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Select, Sheet } from "@/components/ui";
 import { checkDpae, dpaeSheet, phraseManque } from "@/lib/dpae";
 import { demanderPassage } from "@/lib/dpaeDemande";
@@ -340,6 +341,7 @@ export default function SalariesPage() {
                     >
                       Modifier
                     </Button>
+                    {e.dpaeStatut === "declaree" && e.dpaeAccusePdf && <AccuseDpae e={e} />}
                     {e.dpaeStatut !== "declaree" && (
                       <>
                         <Button variant="secondary" onClick={() => copySheet(e)} disabled={!check.ok}>Copier fiche DPAE</Button>
