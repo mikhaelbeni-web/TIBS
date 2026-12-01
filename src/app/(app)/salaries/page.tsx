@@ -8,6 +8,7 @@ import { checkDpae, dpaeSheet, phraseManque } from "@/lib/dpae";
 import { demanderPassage } from "@/lib/dpaeDemande";
 import { finDeMois, maintenantParis, priseDeFonctionPassee, TEXTE_DEMANDE } from "@/lib/dpaeDirect";
 import { aujourdhuiParis } from "@/lib/dpaeUrssaf";
+import { grouperParMois, moisCourant, resumeMois } from "@/lib/salariesMois";
 import { useRestaurant } from "@/components/RestaurantProvider";
 import { db } from "@/lib/firebase";
 import { readSheetRaw, readSpreadsheet, rowToEmployee, type EmployeeDraft } from "@/lib/importer";
@@ -224,6 +225,84 @@ export default function SalariesPage() {
     }
   }
 
+  /** Les fiches classées par mois de prise de fonction (demande du gérant : retrouver les déclarations d'un mois et ce qui reste à faire). */
+  const parMois = useMemo(() => grouperParMois(items, (e) => !checkDpae(e).ok), [items]);
+  const moisActuel = moisCourant(aujourdhuiParis());
+
+  /** Carte d'une fiche : la même dans « À déclarer » et dans chaque mois. */
+  const carte = (e: WithId<Employee>) => {
+    const check = checkDpae(e);
+    return (
+      <li key={e.id}>
+        <Card className="space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="truncate font-semibold">{e.prenom} {e.nom}</div>
+              <div className="text-sm text-muted">
+                {e.poste || "Poste ?"} · {e.typeContrat} · embauche le {fr(e.dateEmbauche)} à {e.heureEmbauche}
+              </div>
+            </div>
+            {e.dpaeStatut === "declaree" ? (
+              <Badge tone="green">Déclarée</Badge>
+            ) : check.ok ? (
+              <Badge tone="orange">À déclarer</Badge>
+            ) : (
+              <Badge tone="red">À compléter</Badge>
+            )}
+          </div>
+          {e.dpaeRobot && (
+            <p className={`text-sm ${e.dpaeRobot.ok ? "text-muted" : "text-danger"}`}>
+              {e.dpaeRobot.envoye ? "Envoi" : "Pré-remplie"}, le {new Date(e.dpaeRobot.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} : {e.dpaeRobot.message}
+            </p>
+          )}
+          {e.dpaeStatut === "declaree" ? (
+            <p className="text-sm text-muted">
+              Déclarée le {fr(e.dpaeDateDeclaration)}{e.dpaeNumeroAccuse ? ` · accusé n° ${e.dpaeNumeroAccuse}` : ""}
+            </p>
+          ) : (
+            (check.errors.length > 0 || check.warnings.length > 0) && (
+              <ul className="space-y-1 text-sm">
+                {check.champs.length > 0 && <li className="font-medium text-danger">Il manque : {phraseManque(check.champs)}.</li>}
+                {check.errors.filter((m) => !/manquant/i.test(m)).map((m) => <li key={m} className="text-danger">• {m}</li>)}
+                {check.warnings.map((m) => <li key={m} className="text-warning">• {m}</li>)}
+              </ul>
+            )
+          )}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            {e.dpaeStatut !== "declaree" && !check.ok && (
+              <Button
+                className="col-span-2"
+                onClick={() => {
+                  setACompleter(check.champs);
+                  setEditing(e);
+                }}
+              >
+                Compléter
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setACompleter(null);
+                setEditing(e);
+              }}
+            >
+              Modifier
+            </Button>
+            {e.dpaeStatut === "declaree" && e.dpaeAccusePdf && <AccuseDpae e={e} />}
+            {e.dpaeStatut !== "declaree" && (
+              <>
+                <Button variant="secondary" onClick={() => copySheet(e)} disabled={!check.ok}>Copier fiche DPAE</Button>
+                <Button className="col-span-2" onClick={() => setDeclaring(e)} disabled={!check.ok}>Marquer déclarée</Button>
+                <Button className="col-span-2" variant="danger" onClick={() => supprimer(e)} aria-label={`Supprimer ${e.prenom} ${e.nom}`}>Supprimer</Button>
+              </>
+            )}
+          </div>
+        </Card>
+      </li>
+    );
+  };
+
   return (
     <div>
       <PageHeader
@@ -271,8 +350,8 @@ export default function SalariesPage() {
       )}
 
       <div className="mb-4 flex gap-2">
-        <Button variant={filter === "todo" ? "primary" : "secondary"} onClick={() => setFilter("todo")}>À déclarer</Button>
-        <Button variant={filter === "all" ? "primary" : "secondary"} onClick={() => setFilter("all")}>Tous ({items.length})</Button>
+        <Button variant={filter === "todo" ? "primary" : "secondary"} onClick={() => setFilter("todo")}>À déclarer{aDeclarer.length ? ` (${aDeclarer.length})` : ""}</Button>
+        <Button variant={filter === "all" ? "primary" : "secondary"} onClick={() => setFilter("all")}>Par mois ({items.length})</Button>
       </div>
 
       <ErrorBox message={error || opError} />
@@ -280,81 +359,30 @@ export default function SalariesPage() {
         <p className="text-muted">Chargement…</p>
       ) : shown.length === 0 ? (
         <Empty>{filter === "todo" ? "Aucune DPAE en attente." : "Aucun salarié. Ajoutez-en un ou importez un fichier."}</Empty>
+      ) : filter === "todo" ? (
+        <ul className="grid gap-3 lg:grid-cols-2">{aDeclarer.map(carte)}</ul>
       ) : (
-        <ul className="grid gap-3 lg:grid-cols-2">
-          {shown.map((e) => {
-            const check = checkDpae(e);
-            return (
-              <li key={e.id}>
-                <Card className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold">{e.prenom} {e.nom}</div>
-                      <div className="text-sm text-muted">
-                        {e.poste || "Poste ?"} · {e.typeContrat} · embauche le {fr(e.dateEmbauche)} à {e.heureEmbauche}
-                      </div>
-                    </div>
-                    {e.dpaeStatut === "declaree" ? (
-                      <Badge tone="green">Déclarée</Badge>
-                    ) : check.ok ? (
-                      <Badge tone="orange">À déclarer</Badge>
-                    ) : (
-                      <Badge tone="red">À compléter</Badge>
-                    )}
-                  </div>
-                  {e.dpaeRobot && (
-                    <p className={`text-sm ${e.dpaeRobot.ok ? "text-muted" : "text-danger"}`}>
-                      {e.dpaeRobot.envoye ? "Envoi" : "Pré-remplie"}, le {new Date(e.dpaeRobot.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} : {e.dpaeRobot.message}
-                    </p>
-                  )}
-                  {e.dpaeStatut === "declaree" ? (
-                    <p className="text-sm text-muted">
-                      Déclarée le {fr(e.dpaeDateDeclaration)}{e.dpaeNumeroAccuse ? ` · accusé n° ${e.dpaeNumeroAccuse}` : ""}
-                    </p>
+        <div className="space-y-4">
+          {parMois.map((g, i) => (
+            <details key={g.mois || "sans-date"} open={i === 0 || g.mois === moisActuel || g.aDeclarer > 0} className="group rounded-control border border-border bg-surface">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0">
+                  <span className="block font-semibold">{g.libelle}</span>
+                  <span className="block text-sm text-muted">{resumeMois(g)}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {g.aDeclarer === 0 ? (
+                    <Badge tone="green">Mois complet</Badge>
                   ) : (
-                    (check.errors.length > 0 || check.warnings.length > 0) && (
-                      <ul className="space-y-1 text-sm">
-                        {check.champs.length > 0 && <li className="font-medium text-danger">Il manque : {phraseManque(check.champs)}.</li>}
-                        {check.errors.filter((m) => !/manquant/i.test(m)).map((m) => <li key={m} className="text-danger">• {m}</li>)}
-                        {check.warnings.map((m) => <li key={m} className="text-warning">• {m}</li>)}
-                      </ul>
-                    )
+                    <Badge tone={g.incompletes ? "red" : "orange"}>{g.aDeclarer} en attente</Badge>
                   )}
-                  <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                    {e.dpaeStatut !== "declaree" && !check.ok && (
-                      <Button
-                        className="col-span-2"
-                        onClick={() => {
-                          setACompleter(check.champs);
-                          setEditing(e);
-                        }}
-                      >
-                        Compléter
-                      </Button>
-                    )}
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setACompleter(null);
-                        setEditing(e);
-                      }}
-                    >
-                      Modifier
-                    </Button>
-                    {e.dpaeStatut === "declaree" && e.dpaeAccusePdf && <AccuseDpae e={e} />}
-                    {e.dpaeStatut !== "declaree" && (
-                      <>
-                        <Button variant="secondary" onClick={() => copySheet(e)} disabled={!check.ok}>Copier fiche DPAE</Button>
-                        <Button className="col-span-2" onClick={() => setDeclaring(e)} disabled={!check.ok}>Marquer déclarée</Button>
-                        <Button className="col-span-2" variant="danger" onClick={() => supprimer(e)} aria-label={`Supprimer ${e.prenom} ${e.nom}`}>Supprimer</Button>
-                      </>
-                    )}
-                  </div>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
+                  <span aria-hidden="true" className="text-muted transition group-open:rotate-180">▾</span>
+                </span>
+              </summary>
+              <ul className="grid gap-3 border-t border-border p-3 lg:grid-cols-2">{g.fiches.map(carte)}</ul>
+            </details>
+          ))}
+        </div>
       )}
 
       <Sheet open={editing !== null} onClose={close} title={editing === "new" ? "Nouveau salarié" : aCompleter ? "Compléter la fiche" : "Modifier le salarié"}>
