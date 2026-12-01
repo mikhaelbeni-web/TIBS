@@ -3,6 +3,7 @@
 import { doc, onSnapshot, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { Fragment, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { useRestaurant } from "@/components/RestaurantProvider";
 import { Badge, Button, ErrorBox } from "@/components/ui";
 import { aValider, dateFrDirect, etatDirect, maintenantParis, priseDeFonctionPassee, resumeSaisi, TEXTE_DEMANDE, type ActionDirect, type DpaeDirectDoc, type FicheEnAttente } from "@/lib/dpaeDirect";
 import { demanderPassage } from "@/lib/dpaeDemande";
@@ -25,6 +26,7 @@ const horodatage = () => Date.now();
  */
 export function DpaeDirect() {
   const { user } = useAuth();
+  const { rid: ridPortail, setRid } = useRestaurant();
   const [docs, setDocs] = useState<Partial<Record<RestaurantId, DpaeDirectDoc | null>>>({});
   const [maintenant, setMaintenant] = useState(() => Date.now());
   const [vu, setVu] = useState<string | null>(null); // passage déjà affiché (rid:debut)
@@ -49,10 +51,11 @@ export function DpaeDirect() {
     return () => clearInterval(t);
   }, []);
 
-  // Le passage à montrer : celui en cours, sinon le plus récent.
+  // Le passage à montrer : celui du restaurant du portail, et lui seul (le gérant a vu le passage du 19e s'afficher
+  // sur le portail 17e, 2026-12-01). Un passage en cours ou des fiches à valider ailleurs sont seulement signalés.
   const passages = RESTAURANTS.map((r) => ({ rid: r.id, court: r.court, d: docs[r.id] as DpaeDirectDoc | null | undefined })).filter((x) => x.d?.debut);
-  const enCours = passages.find((x) => etatDirect(x.d, maintenant) === "en_cours");
-  const choix = enCours ?? [...passages].sort((a, b) => (b.d!.debut ?? 0) - (a.d!.debut ?? 0))[0];
+  const choix = passages.find((x) => x.rid === ridPortail);
+  const ailleurs = passages.filter((x) => x.rid !== ridPortail && (etatDirect(x.d, maintenant) === "en_cours" || aValider(x.d).length > 0));
   const cle = choix ? `${choix.rid}:${choix.d!.debut}` : null;
   const etat = choix ? etatDirect(choix.d, maintenant) : "rien";
 
@@ -64,7 +67,27 @@ export function DpaeDirect() {
     setErreur(null);
   }
 
-  if (!choix || !cle) return null;
+  if (!choix || !cle) {
+    // Rien pour ce restaurant : une pastille signale l'autre restaurant, et le bouton y passe.
+    const autre = ailleurs[0];
+    if (!autre) return null;
+    const nAutre = aValider(autre.d).length;
+    return (
+      <button
+        type="button"
+        onClick={() => setRid(autre.rid)}
+        className="fixed inset-x-4 bottom-20 z-[60] mx-auto flex min-h-12 max-w-md items-center gap-2 rounded-full border-2 border-border bg-surface px-4 text-left text-sm shadow-sheet md:bottom-6"
+      >
+        <Badge tone="info">DPAE</Badge>
+        <span className="min-w-0 flex-1 truncate">
+          {etatDirect(autre.d, maintenant) === "en_cours"
+            ? `Passage en cours sur ${autre.court}`
+            : `${nAutre === 1 ? "1 fiche attend" : `${nAutre} fiches attendent`} ta validation sur ${autre.court}`}
+          {" · voir"}
+        </span>
+      </button>
+    );
+  }
   const { rid, court } = choix;
   const d = choix.d!;
   const restent = aValider(d);
@@ -197,6 +220,19 @@ export function DpaeDirect() {
         {etat === "en_cours" && <span className="mr-2 inline-block size-2 animate-pulse rounded-full bg-primary align-middle" />}
         {resume}
       </p>
+      {ailleurs.length > 0 && (
+        <p className="mt-1 text-xs text-muted">
+          {ailleurs.map((x) => (
+            <Fragment key={x.rid}>
+              Aussi sur {x.court} : {etatDirect(x.d, maintenant) === "en_cours" ? "passage en cours" : `${aValider(x.d).length} fiche(s) à valider`} ·{" "}
+              <button type="button" className="underline" onClick={() => setRid(x.rid)}>
+                changer de restaurant
+              </button>
+              .{" "}
+            </Fragment>
+          ))}
+        </p>
+      )}
 
       {etat === "en_cours" && f && (
         <div className={`mt-3 rounded-control border-2 p-3 ${attente && !repondu ? "border-primary" : "border-border"}`}>
