@@ -4,6 +4,8 @@ import { addDoc, collection, deleteDoc, doc, updateDoc, writeBatch } from "fireb
 import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Select, Sheet } from "@/components/ui";
 import { checkDpae, dpaeSheet, phraseManque } from "@/lib/dpae";
+import { demanderPassage } from "@/lib/dpaeDemande";
+import { finDeMois, maintenantParis, priseDeFonctionPassee, TEXTE_DEMANDE } from "@/lib/dpaeDirect";
 import { aujourdhuiParis } from "@/lib/dpaeUrssaf";
 import { useRestaurant } from "@/components/RestaurantProvider";
 import { db } from "@/lib/firebase";
@@ -37,6 +39,15 @@ function clean<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as T;
 }
 
+/** La valeur la plus fréquente d'une liste (date ou heure d'embauche des fiches à déclarer). */
+function plusFrequente(vals: string[]): string | undefined {
+  const n = new Map<string, number>();
+  for (const v of vals) if (v) n.set(v, (n.get(v) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+}
+
+const heureCourte = (ms: number) => new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
 export default function SalariesPage() {
   const { rid } = useRestaurant();
   const { items, loading, error } = useCollection<Employee>("employees", "dateEmbauche", true);
@@ -52,9 +63,14 @@ export default function SalariesPage() {
   const [extras, setExtras] = useState<{ raw: unknown[][]; entreLe: string; regle: string | null; debut: string; heure: string; rows: LigneExtra[]; ecartes: number[] } | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"todo" | "all">("todo");
+  /** « Jour et heure pour tout le monde » : nouvelle prise de fonction de toutes les fiches à déclarer. */
+  const [pourTous, setPourTous] = useState<{ date: string; heure: string; busy: boolean } | null>(null);
+  /** Heure de la dernière demande « passer maintenant » envoyée depuis cette page. */
+  const [demandeA, setDemandeA] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const shown = useMemo(() => (filter === "todo" ? items.filter((e) => e.dpaeStatut !== "declaree") : items), [items, filter]);
+  const aDeclarer = useMemo(() => items.filter((e) => e.dpaeStatut !== "declaree"), [items]);
+  const shown = filter === "todo" ? aDeclarer : items;
   const incompletes = useMemo(() => items.filter((e) => e.dpaeStatut !== "declaree" && !checkDpae(e).ok), [items]);
   const close = useCallback(() => {
     setEditing(null);
@@ -147,6 +163,51 @@ export default function SalariesPage() {
     }
   }
 
+  /** Ouvre « Jour et heure pour tout le monde » avec la date et l'heure les plus fréquentes des fiches à déclarer. */
+  function ouvrirPourTous() {
+    setPourTous({
+      date: plusFrequente(aDeclarer.map((e) => e.dateEmbauche)) ?? aujourdhuiParis(),
+      heure: plusFrequente(aDeclarer.map((e) => e.heureEmbauche)) ?? "09:00",
+      busy: false,
+    });
+  }
+
+  /**
+   * Applique le jour et l'heure d'embauche à toutes les fiches à déclarer du restaurant (demande du gérant, 2026-12-01 :
+   * la déclaration doit porter le jour et l'heure voulus). Un extra garde un CDD jusqu'à la fin du mois de sa prise de fonction.
+   * Les fiches déclarées ne changent pas.
+   */
+  async function appliquerPourTous() {
+    if (!pourTous || !/^\d{4}-\d{2}-\d{2}$/.test(pourTous.date) || !/^\d{2}:\d{2}$/.test(pourTous.heure)) return;
+    setPourTous({ ...pourTous, busy: true });
+    setOpError(null);
+    const batch = writeBatch(db());
+    for (const e of aDeclarer) {
+      const data: Partial<Employee> = { dateEmbauche: pourTous.date, heureEmbauche: pourTous.heure };
+      if (e.typeContrat === "Extra" && (!e.dateFinContrat || e.dateFinContrat < pourTous.date || e.dateFinContrat.slice(0, 7) !== pourTous.date.slice(0, 7))) {
+        data.dateFinContrat = finDeMois(pourTous.date);
+      }
+      batch.update(doc(db(), "restaurants", rid, "employees", e.id), data);
+    }
+    try {
+      await batch.commit();
+      setPourTous(null);
+    } catch (e) {
+      setOpError((e as Error).message);
+      setPourTous({ ...pourTous, busy: false });
+    }
+  }
+
+  /** « Mon ordinateur est allumé : passer maintenant » : Claude lance le passage à son prochain contrôle. */
+  async function demander() {
+    setOpError(null);
+    try {
+      setDemandeA(await demanderPassage(rid));
+    } catch (e) {
+      setOpError((e as Error).message);
+    }
+  }
+
   /** Supprime une fiche importée mais pas encore déclarée (demande du gérant : pouvoir écarter quelqu'un même après l'import). */
   async function supprimer(e: WithId<Employee>) {
     if (!confirm(`Supprimer ${e.prenom} ${e.nom} ? La fiche disparaît de Tibs, rien n'est envoyé à l'Urssaf.`)) return;
@@ -181,10 +242,20 @@ export default function SalariesPage() {
         <a className="underline" href="/modele-salaries.csv" download>Télécharger le modèle Excel/CSV</a>.
       </p>
 
-      <p className="mb-4 rounded-control bg-surface-2 p-3 text-sm">
-        DPAE des extras : Claude les remplit sur due.urssaf.fr depuis ton ordinateur, te les montre, et ne les envoie qu&rsquo;après ton OK.{" "}
-        <a className="underline" href="/reglages">Réglages</a>
-      </p>
+      <div className="mb-4 rounded-control bg-surface-2 p-3 text-sm">
+        <p>
+          DPAE des extras : Claude les remplit sur due.urssaf.fr depuis ton ordinateur, te les montre, et ne les envoie qu&rsquo;après ton OK.{" "}
+          <a className="underline" href="/reglages">Réglages</a>
+        </p>
+        <div className="mt-2 grid gap-2 sm:flex sm:flex-wrap">
+          <Button variant="secondary" onClick={demander}>Mon ordinateur est allumé : passer maintenant</Button>
+          <Button variant="secondary" onClick={ouvrirPourTous} disabled={aDeclarer.length === 0}>Jour et heure pour tout le monde</Button>
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          {demandeA ? <b>Demande envoyée à {heureCourte(demandeA)}. </b> : null}
+          {TEXTE_DEMANDE}
+        </p>
+      </div>
 
       {incompletes.length > 0 && (
         <div role="alert" className="mb-4 rounded-control border border-danger bg-danger-soft p-3 text-sm">
@@ -286,6 +357,35 @@ export default function SalariesPage() {
 
       <Sheet open={editing !== null} onClose={close} title={editing === "new" ? "Nouveau salarié" : aCompleter ? "Compléter la fiche" : "Modifier le salarié"}>
         {editing !== null && <EmployeeForm initial={editing === "new" ? null : editing} champs={aCompleter ?? undefined} onDone={close} />}
+      </Sheet>
+
+      <Sheet open={pourTous !== null} onClose={() => setPourTous(null)} title="Jour et heure pour tout le monde">
+        {pourTous && (
+          <>
+            <p className="mb-3 text-sm text-muted">
+              Nouvelle prise de fonction de {aDeclarer.length === 1 ? "la fiche à déclarer" : `toutes les ${aDeclarer.length} fiches à déclarer`} de ce restaurant.
+              La DPAE portera ce jour et cette heure. Les fiches déjà déclarées ne changent pas.
+            </p>
+            <div className="mb-3 grid grid-cols-2 gap-3">
+              <Field label="Jour d'embauche">
+                <Input type="date" required value={pourTous.date} onChange={(e) => setPourTous({ ...pourTous, date: e.target.value })} />
+              </Field>
+              <Field label="Heure">
+                <Input type="time" required value={pourTous.heure} onChange={(e) => setPourTous({ ...pourTous, heure: e.target.value })} />
+              </Field>
+            </div>
+            {/^\d{4}-\d{2}-\d{2}$/.test(pourTous.date) && priseDeFonctionPassee(pourTous.date, pourTous.heure, maintenantParis()) ? (
+              <p role="alert" className="mb-3 rounded-control bg-warning-soft p-2 text-sm text-warning">
+                Ce jour et cette heure sont déjà passés : les DPAE partiront en retard. La DPAE se fait au plus tard juste avant la prise de fonction.
+              </p>
+            ) : (
+              <p className="mb-3 text-sm text-muted">Les extras gardent un CDD jusqu&rsquo;au {fr(finDeMois(/^\d{4}-\d{2}-\d{2}$/.test(pourTous.date) ? pourTous.date : aujourdhuiParis()))}.</p>
+            )}
+            <Button className="w-full" onClick={appliquerPourTous} disabled={pourTous.busy || !/^\d{4}-\d{2}-\d{2}$/.test(pourTous.date) || !/^\d{2}:\d{2}$/.test(pourTous.heure)}>
+              {pourTous.busy ? "Enregistrement…" : `Appliquer à ${aDeclarer.length} fiche${aDeclarer.length > 1 ? "s" : ""}`}
+            </Button>
+          </>
+        )}
       </Sheet>
 
       <Sheet open={extras !== null} onClose={() => setExtras(null)} title={`Extras : ${extrasVisibles.length} personne(s)`}>

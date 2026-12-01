@@ -4,11 +4,16 @@ import { doc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
 import { Fragment, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { Badge, Button, ErrorBox } from "@/components/ui";
-import { aValider, dateFrDirect, etatDirect, resumeSaisi, type ActionDirect, type DpaeDirectDoc, type FicheEnAttente } from "@/lib/dpaeDirect";
+import { aValider, dateFrDirect, etatDirect, maintenantParis, priseDeFonctionPassee, resumeSaisi, TEXTE_DEMANDE, type ActionDirect, type DpaeDirectDoc, type FicheEnAttente } from "@/lib/dpaeDirect";
+import { demanderPassage } from "@/lib/dpaeDemande";
 import { db } from "@/lib/firebase";
 import { RESTAURANTS, type RestaurantId } from "@/lib/restaurants";
 
 const dateHeure = (ms: number) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const heureCourte = (ms: number) => new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+/** « déjà passée » après la prise de fonction quand le jour et l'heure sont dépassés. */
+const Passee = ({ date, heure, maintenant }: { date: string; heure: string; maintenant: string }) =>
+  priseDeFonctionPassee(date, heure, maintenant) ? <span className="text-warning"> · déjà passée : la DPAE partira en retard</span> : null;
 /** Horodatage des écritures (hors rendu : appelé seulement dans les gestionnaires de clic). */
 const horodatage = () => Date.now();
 
@@ -69,6 +74,7 @@ export function DpaeDirect() {
   if (!ouvert) return null;
 
   const direct = doc(db(), "restaurants", rid, "settings", "dpaeDirect");
+  const nowParis = maintenantParis(new Date(maintenant));
   const f = d.fiche;
   const attente = Boolean(etat === "en_cours" && f && d.attente && d.attente.id === f.id);
   const repondu = Boolean(f && d.reponse && d.reponse.id === f.id);
@@ -79,6 +85,19 @@ export function DpaeDirect() {
     setErreur(null);
     try {
       await setDoc(direct, { reponse: { id: f.id, action, at: horodatage() } }, { merge: true });
+    } catch (e) {
+      setErreur((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** « Mon ordinateur est allumé : passer maintenant » : Claude passe à son prochain contrôle, sans attendre l'heure prévue. */
+  async function demander() {
+    setBusy(true);
+    setErreur(null);
+    try {
+      await demanderPassage(rid);
     } catch (e) {
       setErreur((e as Error).message);
     } finally {
@@ -168,6 +187,7 @@ export function DpaeDirect() {
               </div>
               <div className="text-sm text-muted">
                 Prise de fonction le {dateFrDirect(f.dateEmbauche)} à {f.heure}
+                <Passee date={f.dateEmbauche} heure={f.heure} maintenant={nowParis} />
               </div>
             </div>
             <Badge tone={f.ok === true ? "green" : f.ok === false ? "red" : "orange"}>
@@ -226,6 +246,7 @@ export function DpaeDirect() {
                   </span>
                   <span className="block text-muted">
                     prise de fonction le {dateFrDirect(fe.dateEmbauche)} à {fe.heure}
+                    <Passee date={fe.dateEmbauche} heure={fe.heure} maintenant={nowParis} />
                   </span>
                 </span>
                 {fe.valide ? (
@@ -239,6 +260,18 @@ export function DpaeDirect() {
             ))}
           </ul>
           {restent.length > 0 && <p className="mt-2 text-xs text-muted">Valider ici, c&rsquo;est donner ton OK : je l&rsquo;enverrai à mon prochain passage, sans te redemander.</p>}
+        </div>
+      )}
+
+      {etat !== "en_cours" && (
+        <div className="mt-3 rounded-control bg-surface-2 p-3 text-sm">
+          <Button className="w-full" variant="secondary" disabled={busy} onClick={demander}>
+            Mon ordinateur est allumé : passer maintenant
+          </Button>
+          <p className="mt-2 text-xs text-muted">
+            {d.demande?.at ? <b>Demande envoyée à {heureCourte(d.demande.at)}. </b> : null}
+            {TEXTE_DEMANDE}
+          </p>
         </div>
       )}
 

@@ -4,7 +4,7 @@ import { collection, deleteField, doc, getDoc, getDocs, onSnapshot, query, setDo
 import { useEffect } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { scriptRemplissage, scriptSiret, SCRIPT_CADRAGE, SCRIPT_ENVOI, SCRIPT_LECTURE, trierExtras, URL_DUE } from "@/lib/dpaeNavigateur";
-import { type ActionDirect, type DpaeDirectDoc, type FicheEnAttente } from "@/lib/dpaeDirect";
+import { maintenantParis, priseDeFonctionPassee, type ActionDirect, type DpaeDirectDoc, type FicheEnAttente } from "@/lib/dpaeDirect";
 import { aujourdhuiParis, referenceAccuse, SIRET_DPAE, SST_PAR_DEFAUT, valeursDpae, type DpaeReglages } from "@/lib/dpaeUrssaf";
 import { db } from "@/lib/firebase";
 import { RESTAURANTS, type RestaurantId } from "@/lib/restaurants";
@@ -24,25 +24,31 @@ export function DpaePont() {
     if (!user) return;
     const ref = (rid: RestaurantId, id: string) => doc(db(), "restaurants", rid, "employees", id);
     const direct = (rid: RestaurantId) => doc(db(), "restaurants", rid, "settings", "dpaeDirect");
-    const fiche = (e: WithId<Employee>, today: string) => ({
+    const fiche = (e: WithId<Employee>, maintenant: string) => ({
       id: e.id,
       nom: e.nom,
       prenom: e.prenom,
       dateEmbauche: e.dateEmbauche,
       heure: e.heureEmbauche,
-      retard: e.dateEmbauche < today,
+      /** Prise de fonction (jour et heure) déjà passée : la DPAE partira en retard. */
+      retard: priseDeFonctionPassee(e.dateEmbauche, e.heureEmbauche, maintenant),
       /** Validée d'avance par le gérant dans la fenêtre : à envoyer sans redemander. */
       valide: Boolean(e.dpaeValidation?.at),
     });
     const pont = {
-      version: 2,
+      version: 3,
       url: URL_DUE,
-      /** Fiches des deux restaurants : prêtes (avec les valeurs du formulaire), incomplètes, plus tard, anciennes. */
+      /**
+       * Fiches des deux restaurants : prêtes (avec les valeurs du formulaire), incomplètes, plus tard, anciennes ;
+       * et la demande « passer maintenant » du gérant (settings/dpaeDirect.demande) s'il y en a une.
+       */
       async lister() {
         const today = aujourdhuiParis();
+        const maintenant = maintenantParis();
         const restaurants = [];
         for (const r of RESTAURANTS) {
           const reglages = ((await getDoc(doc(db(), "restaurants", r.id, "settings", "dpae"))).data() ?? {}) as DpaeReglages;
+          const etat = ((await getDoc(direct(r.id))).data() ?? {}) as DpaeDirectDoc;
           const snap = await getDocs(query(collection(db(), "restaurants", r.id, "employees"), where("dpaeStatut", "==", "a_declarer")));
           const tri = trierExtras(
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Employee) })),
@@ -54,13 +60,14 @@ export function DpaePont() {
             rid: r.id,
             nom: r.nom,
             siret,
-            pretes: tri.pretes.map((e) => ({ ...fiche(e, today), valeurs: valeursDpae(e, siret, reg) })),
-            incompletes: tri.incompletes.map(({ e, manque }) => ({ ...fiche(e, today), manque })),
-            plusTard: tri.plusTard.map((e) => fiche(e, today)),
-            anciennes: tri.anciennes.map((e) => fiche(e, today)),
+            demande: etat.demande ?? null,
+            pretes: tri.pretes.map((e) => ({ ...fiche(e, maintenant), valeurs: valeursDpae(e, siret, reg) })),
+            incompletes: tri.incompletes.map(({ e, manque }) => ({ ...fiche(e, maintenant), manque })),
+            plusTard: tri.plusTard.map((e) => fiche(e, maintenant)),
+            anciennes: tri.anciennes.map((e) => fiche(e, maintenant)),
           });
         }
-        return { aujourdhui: today, restaurants };
+        return { aujourdhui: today, maintenant, restaurants };
       },
       scriptSiret,
       scriptRemplissage,

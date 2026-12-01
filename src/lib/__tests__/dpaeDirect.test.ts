@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aValider, etatDirect, PERIME_DIRECT, resumeSaisi, type DpaeDirectDoc } from "../dpaeDirect";
+import { aValider, etatDirect, finDeMois, maintenantParis, PERIME_DIRECT, priseDeFonctionPassee, resumeSaisi, type DpaeDirectDoc } from "../dpaeDirect";
 
 describe("DPAE en direct (fenêtre dans Tibs)", () => {
   it("état du passage : rien, en cours, coupé, terminé", () => {
@@ -39,5 +39,27 @@ describe("DPAE en direct (fenêtre dans Tibs)", () => {
       ["Fin du contrat", "31/12/2026"],
     ]);
     expect(resumeSaisi(undefined)).toEqual([]);
+  });
+
+  it("instant présent à Paris : AAAA-MM-JJTHH:MM, heure de Paris", () => {
+    expect(maintenantParis(new Date("2026-12-01T09:05:00Z"))).toBe("2026-12-01T10:05");
+    expect(maintenantParis(new Date("2026-07-01T22:30:00Z"))).toBe("2026-07-02T00:30");
+  });
+
+  it("prise de fonction déjà passée : compare jour et heure", () => {
+    const m = "2026-12-01T10:05";
+    expect(priseDeFonctionPassee("2026-12-01", "08:00", m)).toBe(true);
+    expect(priseDeFonctionPassee("2026-12-01", "10:05", m)).toBe(false);
+    expect(priseDeFonctionPassee("2026-12-01", "11:00", m)).toBe(false);
+    expect(priseDeFonctionPassee("2026-11-30", "23:00", m)).toBe(true);
+    expect(priseDeFonctionPassee("2026-12-02", "08:00", m)).toBe(false);
+    expect(priseDeFonctionPassee("", "08:00", m)).toBe(false);
+    expect(priseDeFonctionPassee("2026-12-01", "", m)).toBe(true);
+  });
+
+  it("fin de mois : dernier jour du mois de la date", () => {
+    expect(finDeMois("2026-12-01")).toBe("2026-12-31");
+    expect(finDeMois("2026-02-10")).toBe("2026-02-28");
+    expect(finDeMois("2028-02-01")).toBe("2028-02-29");
   });
 });

@@ -53,6 +53,8 @@ export interface DpaeDirectDoc {
   /** Réponse du gérant (bouton de la fenêtre). */
   reponse?: { id: string; action: ActionDirect; at: number } | null;
   fin?: { ok: boolean; le: number; message: string; enAttente?: FicheEnAttente[] };
+  /** « Passer maintenant » : le gérant signale que son ordinateur est allumé ; Claude passe dès son prochain contrôle. */
+  demande?: { at: number } | null;
 }
 
 /** Au-delà, un passage « actif » sans nouvelles est considéré comme coupé (navigateur fermé, ordinateur éteint). */
@@ -102,3 +104,29 @@ export function resumeSaisi(saisi: SaisiDpae | undefined): [string, string][] {
 }
 
 export const dateFrDirect = (iso: string) => (iso ? iso.split("-").reverse().join("/") : "");
+
+/** Instant présent à Paris, « AAAA-MM-JJTHH:MM », comparable aux date et heure d'embauche d'une fiche. */
+export function maintenantParis(d = new Date()): string {
+  const date = d.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
+  const heure = d.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return `${date}T${heure}`;
+}
+
+/**
+ * La prise de fonction (jour et heure) est-elle déjà passée ? La DPAE se fait au plus tard juste avant l'embauche :
+ * au-delà, elle part en retard. Le gérant règle jour et heure pour tout le monde dans Salariés.
+ */
+export function priseDeFonctionPassee(dateEmbauche: string, heure: string, maintenant = maintenantParis()): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateEmbauche ?? "")) return false;
+  return `${dateEmbauche}T${/^\d{2}:\d{2}$/.test(heure ?? "") ? heure : "00:00"}` < maintenant;
+}
+
+/** Dernier jour du mois d'une date AAAA-MM-JJ (fin du CDD d'un extra). */
+export function finDeMois(dateIso: string): string {
+  const [y, m] = dateIso.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
+/** Heures des passages prévus (jours 1 à 3 et 29 à 31), pour les textes de l'app. */
+export const HEURES_PASSAGES = "9 h, 9 h 30, 10 h et 13 h";
+export const TEXTE_DEMANDE = `Ton ordinateur allumé avec Claude ouvert : je passe d’ici 15 minutes autour du 1er, dans l’heure les autres jours. Sinon, aux heures prévues (${HEURES_PASSAGES}).`;
