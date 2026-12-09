@@ -7,6 +7,8 @@ import { getMessage, listMessageIds, refreshAccessToken } from "@/lib/server/goo
 import { syncMail } from "@/lib/server/mailSync";
 import { chercherDansBoites, passeReleves } from "@/lib/server/relevesPasse";
 import { validerAutomatiquement } from "@/lib/server/autoValider";
+import { envoyerALaCompta } from "@/lib/server/comptaEnvoi";
+import { configCompta } from "@/lib/compta";
 import { docMois, majReleveJustifie, type MoisReleve } from "@/lib/server/releveJustifie";
 import { isRestaurantId } from "@/lib/restaurants";
 import { FieldValue } from "firebase-admin/firestore";
@@ -54,6 +56,28 @@ export async function GET(request: Request) {
     if (action === "calibrage") return await calibrer(q.get("cle"));
     if (action === "releve") return await releveCompte(q.get("cle"));
     if (action === "total-z") return await totalZ(q.get("cle"));
+    if (action === "compta") {
+      // Aperçu (rien n'est envoyé ni écrit) : compteurs en clair, liste chiffrée. &envoyer=1 : un vrai passage.
+      const out: Record<string, unknown> = {};
+      const detail: Record<string, unknown> = {};
+      const r0 = q.get("r");
+      for (const r of RESTAURANTS.filter((x) => !r0 || x.id === r0)) {
+        const res = await envoyerALaCompta(r.id, { apercu: q.get("envoyer") !== "1", budgetMs: 250_000 });
+        detail[r.id] = res.apercu;
+        out[r.id] = { ...res, apercu: undefined };
+      }
+      const cle = q.get("cle");
+      return Response.json({ ...out, ...(cle ? { chiffre: chiffrerPour(cle, detail) } : {}) });
+    }
+    if (action === "compta-config") {
+      // Réglage de l'envoi après confirmation de l'adresse par le gérant : r, adresse, actif=1|0, depuis.
+      const r = q.get("r");
+      if (!isRestaurantId(r)) return Response.json({ error: "r" }, { status: 400 });
+      const conf = configCompta({ adresse: q.get("adresse"), actif: q.get("actif") === "1", depuis: q.get("depuis") });
+      if ("error" in conf) return Response.json(conf, { status: 400 });
+      await adminDb().doc(`restaurants/${r}/settings/mail`).set({ compta: { ...conf, modifieLe: Date.now() } }, { merge: true });
+      return Response.json({ ok: true, r, actif: conf.actif, depuis: conf.depuis });
+    }
     if (action === "adresses") return await chercherAdresses(q.get("q") ?? "", q.get("cle"));
     if (action === "releves-passe") {
       const res: Record<string, unknown> = {};
