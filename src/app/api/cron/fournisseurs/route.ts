@@ -263,7 +263,7 @@ async function chercherAdresses(requete: string, cle: string | null) {
     for (const id of ids) {
       const m = await getMessage(token, id).catch(() => null);
       if (!m) continue;
-      mails.push({ date: header(m, "Date"), de: header(m, "From"), a: header(m, "To"), cc: header(m, "Cc"), objet: header(m, "Subject").slice(0, 200), pj: pdfAttachments(m).length, extrait: bodyText(m).slice(0, 300) });
+      mails.push({ date: header(m, "Date"), de: header(m, "From"), a: header(m, "To"), cc: header(m, "Cc"), objet: header(m, "Subject").slice(0, 200), pj: pdfAttachments(m).length, extrait: bodyText(m).slice(0, 2000) });
     }
     detail[r.id] = mails;
   }
