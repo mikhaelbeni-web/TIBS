@@ -34,6 +34,8 @@ export interface ComptaResultat {
   sansPdf: number;
   horsPeriode: number;
   restantes: boolean;
+  /** La boîte du restaurant a donné le droit d'envoi (scope gmail.send). */
+  envoiAutorise?: boolean;
   erreur?: string;
   /** Aperçu : ce qui partirait (jamais renvoyé en clair par les routes publiques). */
   apercu?: {
@@ -81,6 +83,7 @@ export async function envoyerALaCompta(
     horsPeriode: 0,
     restantes: false,
   };
+  res.envoiAutorise = snap.get("envoi") === true;
   const adresse = opts.adresse ?? etat.adresse ?? "";
   if (!opts.apercu && (!etat.actif || !emailValide(adresse)))
     return { ...res, status: "inactif" };
