@@ -3,6 +3,7 @@
 import { doc, onSnapshot } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { ComptaEnvoiCard } from "@/components/ComptaEnvoi";
 import { DpaeReglagesCard } from "@/components/DpaeReglages";
 import { LadditionIdentifiants } from "@/components/Laddition";
 import { UberEatsIdentifiants } from "@/components/UberEats";
@@ -177,6 +178,7 @@ export default function ReglagesPage() {
       <PageHeader title="Réglages" action={<Badge>{current.court}</Badge>} />
       <p className="text-sm text-muted">Ces réglages ne concernent que {current.nom}. Change de restaurant avec la pastille pour régler l&rsquo;autre.</p>
 
+      <ComptaEnvoiCard />
       <LadditionIdentifiants />
       <UberEatsIdentifiants />
       <DpaeReglagesCard />

@@ -27,3 +27,44 @@ export function construireMail(m: MailTexte): string {
   ];
   return Buffer.from(lignes.join("\r\n"), "utf8").toString("base64url");
 }
+
+/** Pièce jointe : nom de fichier et contenu en base64 standard. */
+export interface PieceJointe {
+  nom: string;
+  b64: string;
+  type?: string;
+}
+
+/** Nom de fichier sûr dans un en-tête MIME (encodé RFC 2231 s'il y a des caractères non ASCII). */
+function enTeteFichier(nom: string): string {
+  const propre = nom.replace(/[\r\n"\\]/g, "_").trim() || "document.pdf";
+  return /^[\x20-\x7e]*$/.test(propre) ? `filename="${propre}"` : `filename*=UTF-8''${encodeURIComponent(propre)}`;
+}
+
+/** Mail texte + une pièce jointe (multipart/mixed), encodé en base64url pour l'API Gmail (messages.send). */
+export function construireMailAvecPj(m: Omit<MailTexte, "enReponseA">, pj: PieceJointe): string {
+  const frontiere = `tibs-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  const b64 = (s: string) => s.replace(/.{76}/g, "$&\r\n");
+  const lignes = [
+    `From: ${enTete(m.de)}`,
+    `To: ${enTete(m.a)}`,
+    `Subject: ${encoderObjet(enTete(m.objet))}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${frontiere}"`,
+    "",
+    `--${frontiere}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64(Buffer.from(m.corps.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64")),
+    `--${frontiere}`,
+    `Content-Type: ${pj.type ?? "application/pdf"}`,
+    `Content-Disposition: attachment; ${enTeteFichier(pj.nom)}`,
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64(pj.b64.replace(/\s+/g, "")),
+    `--${frontiere}--`,
+    "",
+  ];
+  return Buffer.from(lignes.join("\r\n"), "utf8").toString("base64url");
+}

@@ -9,6 +9,7 @@ import { syncBanque, type BanqueSyncResult } from "@/lib/server/banqueSync";
 import { majIncoherencesSiBesoin } from "@/lib/server/incoherences";
 import { passeReleves } from "@/lib/server/relevesPasse";
 import { majReleveSiBesoin } from "@/lib/server/releveJustifie";
+import { envoyerALaCompta } from "@/lib/server/comptaEnvoi";
 
 export const maxDuration = 300;
 
@@ -63,6 +64,14 @@ export async function GET(request: Request) {
       if (c.corriges) auto[r.id] = await validerAutomatiquement(r.id).catch((e) => ({ erreur: (e as Error).message }));
     }
   }
+  // Factures validées → compta (Dext), une par mail, dès qu'elles sont validées. Compteurs seulement (journal public).
+  const compta: Record<string, unknown> = {};
+  for (const r of RESTAURANTS) {
+    const left = 275_000 - (Date.now() - started);
+    if (left < 20_000) break;
+    const c = await envoyerALaCompta(r.id, { budgetMs: Math.min(60_000, left - 15_000) }).catch((e) => ({ status: "erreur", erreur: (e as Error).message.slice(0, 200) }));
+    if (c.status !== "inactif") compta[r.id] = c;
+  }
   // Incohérences de l'accueil : recalculées après un relevé bancaire qui a apporté des opérations, sinon toutes les 12 h.
   const incoherences: Record<string, unknown> = {};
   for (const r of RESTAURANTS) {
@@ -87,5 +96,5 @@ export async function GET(request: Request) {
     if (p) releves[r.id] = p;
   }
   const erreur = Object.values(out).some((x) => x.status === "erreur");
-  return Response.json({ ...out, relu, banque, auto, contre, incoherences, releveCompte, releves }, { status: erreur ? 502 : 200 });
+  return Response.json({ ...out, relu, banque, auto, contre, compta, incoherences, releveCompte, releves }, { status: erreur ? 502 : 200 });
 }
