@@ -54,6 +54,7 @@ export async function GET(request: Request) {
     if (action === "calibrage") return await calibrer(q.get("cle"));
     if (action === "releve") return await releveCompte(q.get("cle"));
     if (action === "total-z") return await totalZ(q.get("cle"));
+    if (action === "adresses") return await chercherAdresses(q.get("q") ?? "", q.get("cle"));
     if (action === "releves-passe") {
       const res: Record<string, unknown> = {};
       for (const r of RESTAURANTS) res[r.id] = await passeReleves(r.id, { budgetMs: 130_000, force: true, maxLectures: 25 }).catch((e) => ({ erreur: (e as Error).message.slice(0, 200) }));
@@ -218,6 +219,33 @@ const REQUETE_RELEVES =
  * action=releves&cle=… : relevés fournisseurs déjà rangés (releves) et mails qui y ressemblent dans chaque boîte,
  * avec ce que le relevé des mails en a fait (mailLog). Détail chiffré seulement ; en clair, des compteurs.
  */
+/**
+ * action=adresses&q=<requête Gmail>&cle=… : dans les deux boîtes, les mails qui répondent à la requête (au plus 80),
+ * avec expéditeur, destinataires, date et objet, renvoyés chiffrés seulement. Sert à retrouver une adresse
+ * (Dext, comptable) sans exposer quoi que ce soit dans un journal public. Lecture seule.
+ */
+async function chercherAdresses(requete: string, cle: string | null) {
+  if (!cle) return Response.json({ error: "cle requise" }, { status: 400 });
+  if (!requete || requete.length > 300) return Response.json({ error: "q requis" }, { status: 400 });
+  const detail: Record<string, unknown> = {};
+  const compteurs: Record<string, number> = {};
+  for (const r of RESTAURANTS) {
+    const refresh = (await adminDb().doc(`restaurants/${r.id}/private/gmail`).get()).get("refreshToken") as string | undefined;
+    if (!refresh) continue;
+    const token = await refreshAccessToken(refresh);
+    const ids = await listMessageIds(token, requete, 80);
+    compteurs[r.id] = ids.length;
+    const mails = [];
+    for (const id of ids) {
+      const m = await getMessage(token, id).catch(() => null);
+      if (!m) continue;
+      mails.push({ date: header(m, "Date"), de: header(m, "From"), a: header(m, "To"), cc: header(m, "Cc"), objet: header(m, "Subject").slice(0, 200), pj: pdfAttachments(m).length, extrait: bodyText(m).slice(0, 300) });
+    }
+    detail[r.id] = mails;
+  }
+  return Response.json({ compteurs, chiffre: chiffrerPour(cle, detail) });
+}
+
 async function mesurerReleves(cle: string | null) {
   const compteurs: Record<string, unknown> = {};
   const detail: Record<string, unknown> = {};
